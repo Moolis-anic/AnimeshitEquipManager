@@ -15,7 +15,7 @@ namespace AnimeshitEquipManager
 	public sealed class EquipManagerPlugin : BasePlugin
 	{
 		internal const string Guid = "com.animeshit.equipmanager";
-		internal const string Version = "2.0.1";
+		internal const string Version = "2.0.3-alpha";
 
 		/// <summary>Shared log source; hides the instance property of BasePlugin.</summary>
 		internal static new ManualLogSource Log;
