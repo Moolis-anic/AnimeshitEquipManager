@@ -7,12 +7,30 @@ using HarmonyLib;
 
 namespace AnimeshitEquipManager.Patches
 {
+	/// <summary>
+	/// Adds the appearance entry to the right-click menu of equipped items. The menu is
+	/// two-level: one dynamic interaction labelled "Appearance" / "外观" opens a native
+	/// submenu whose entries are dynamic interactions created by <see cref="AppearanceSubmenu"/>.
+	/// Only the Player and AI audiences exist in this version: teammate management is
+	/// suspended while PitFireTeam is not ported.
+	///
+	/// IL2CPP interop types do not support `is`/`as`, so downcasts go through TryCast, and the
+	/// DynamicContextInteraction constructor has no optional parameters in the interop
+	/// assembly: all six arguments are passed explicitly.
+	/// </summary>
 	[HarmonyPatch(typeof(ItemUiContext), "GetItemContextInteractions")]
 	internal static class GearContextMenuPatch
 	{
-		internal static string Key(Audience audience, EquipmentSlot slot)
+		internal const string KeyPrefix = "AnimeshitEquipManager.Appearance.";
+
+		internal static string Key(EquipmentSlot slot)
 		{
-			return "AnimeshitEquipManager.Toggle." + audience + "." + slot;
+			return KeyPrefix + (int)slot;
+		}
+
+		internal static string ToggleKey(Audience audience, EquipmentSlot slot)
+		{
+			return "AnimeshitEquipManager.Toggle." + audience + "." + (int)slot;
 		}
 
 		[HarmonyPriority(0)]
@@ -22,49 +40,40 @@ namespace AnimeshitEquipManager.Patches
 			ContextInteractions<EItemInfoButton> __result)
 		{
 			if (!EquipManagerPlugin.GearManagerEnabled) return;
-			if (__result == null || itemContext?.Item == null) return;
+			if (__result == null || itemContext == null) return;
 
-			SlotItemAddress slotAddress = itemContext.Item.CurrentAddress as SlotItemAddress;
+			Item item = itemContext.Item;
+			if (item == null) return;
+
+			ItemAddress current = item.CurrentAddress;
+			SlotItemAddress slotAddress = current != null ? current.TryCast<SlotItemAddress>() : null;
 			if (slotAddress == null) return;
-			if (!(slotAddress.Slot.ParentItem is InventoryEquipment)) return;
-			if (!Enum.TryParse(slotAddress.Slot.ID, out EquipmentSlot slot)) return;
-			if (!Visibility.Slots.Contains(slot)) return;
+
+			Slot slot = slotAddress.Slot;
+			Item parent = slot != null ? slot.ParentItem : null;
+			if (parent == null || parent.TryCast<InventoryEquipment>() == null) return;
+
+			EquipmentSlot equipmentSlot;
+			if (!Enum.TryParse(slot.ID, out equipmentSlot)) return;
+			if (!Visibility.Slots.Contains(equipmentSlot)) return;
 
 			L10n.Refresh();
 
-			Add(__instance, __result, Audience.Player, slot);
-			Add(__instance, __result, Audience.AI, slot);
-			if (PitTeamInterop.Available)
+			// Remember the menu state so the hover/click hooks can open the native submenu.
+			AppearanceSubmenu.RegisterMenu(__instance, equipmentSlot);
+
+			// Single top-level entry labelled with the equipment slot (Backpack / 背包, ...):
+			// hovering or clicking it opens the native second-level menu for that slot.
+			string id = Key(equipmentSlot);
+			string label = L10n.SlotLabel(equipmentSlot, Visibility.EnglishSlotName(equipmentSlot));
+			EquipmentSlot capturedSlot = equipmentSlot;
+			Action callback = delegate
 			{
-				Add(__instance, __result, Audience.Teammate, slot);
-			}
+				AppearanceSubmenu.OnLevel1Clicked(__instance, capturedSlot);
+			};
+
+			__result._dynamicInteractions[id] = new DynamicContextInteraction(
+				id, label, callback, null, null, null);
 		}
-
-		private static void Add(
-			ItemUiContext context,
-			ContextInteractions<EItemInfoButton> interactions,
-			Audience audience,
-			EquipmentSlot slot)
-		{
-			var o = L10n.Current;
-
-			string key = Key(audience, slot);
-			string label =
-				(Visibility.IsHidden(audience, slot) ? o.Show : o.Hide)
-				+ L10n.AudienceName(audience)
-				+ L10n.SlotName(slot)
-				+ o.Appearance;
-
-			interactions._dynamicInteractions[key] = new DynamicContextInteraction(
-				key, label,
-				delegate
-				{
-					Visibility.Toggle(audience, slot);
-					context.ContextMenu.Close();
-				},
-				null);
-		}
-
-		internal const string Id = "AnimeshitEquipManager.Toggle";
 	}
 }

@@ -1,9 +1,65 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.1] - 2026-12-29
+
+### Fixed
+
+- Language bundles failed to parse under IL2CPP: `JsonConvert.DeserializeObject<T>` on the
+  interop Newtonsoft assembly throws on plugin-defined types (generic method store). The
+  language files are now read by a self-contained JSON reader and the Newtonsoft reference is
+  gone. Both EN and ZH now load, so the language dropdown applies to the right-click menu and
+  the settings page.
+- Settings page localization: the config definitions are stable ASCII section/key names and the
+  displayed labels are localized through `DisplayNameAttribute` / `CategoryAttribute` /
+  `DescriptionAttribute` tags (plus a named `ConfigurationManagerAttributes` for order), so the
+  config file layout never changes with the language. Switching the language rebinds the
+  entries with the new labels and asks BetterBepInEx to rebuild its cached settings model on
+  the next menu open.
+
+### Changed
+
+- Right-click menu is now two-level: one entry labelled with the equipment slot
+  (Backpack / 背包, Headwear / 头盔, ...) opens a native submenu with
+  `Show/Hide Player Appearance` and `Show/Hide AI Appearance` entries reflecting the
+  current state. The submenu uses the game's own `BaseEmptyContextInteractions` as a
+  dynamic-only context (instantiating the abstract `ContextInteractions<EItemInfoButton>` base
+  directly made the native `Redraw` throw `EntryPointNotFoundException`), opens on pointer
+  enter via `SetSubInteractions`, and the level-1 dynamic button is captured from
+  `CreateDynamicContextButton` to anchor the submenu and show its arrow.
+- Startup binds the language switch before the other settings so they are created with the
+  active language labels.
+
+## [2.0.0] - 2026-12-29
+
+### Changed (SPT 5.0.1 / IL2CPP port)
+
+- Ported to the IL2CPP build of the game (SPT 5.0.1, BepInEx 6 IL2CPP, .NET 10). The plugin is
+  now a `BasePlugin` with a driver component for the per-frame update; the SDK-style project
+  compiles with the bundled dotnet-sdk and deploys itself to `BepInEx\plugins\AnimeshitEquipManager`.
+- Game API adaptation: `Player.Init` no longer carries an `aiControlled` flag (bots are read from
+  `Player.IsAI`), IL2CPP interop types use `TryCast` instead of `is`/`as`, renderer arrays are
+  `Il2CppReferenceArray`, and the context menu constructor takes all six arguments explicitly.
+- The hide pipeline itself is unchanged: event-driven dirty tracking, per-audience and per-slot
+  render target capture (`forceRenderingOff`), the pending-model watch and the configurable
+  safety net.
+
+### Suspended
+
+- Teammate equipment management is suspended for this version: PitFireTeam has not been ported
+  to SPT 5.0.1. The teammate detection, follower recruitment patch, profile wrapper patch and
+  avatar icon stripping are removed. Stored Teammate bits are kept in the config file and are
+  ignored at runtime (no refresh, no log). Teammates (bots) follow the AI settings.
+- The AI appearance (botskin) module is removed from this build; it is planned to return as a
+  separate section in a later version.
+
+### Removed
+
+- Pitch-specific diagnostics for teammate profile sources and the avatar icon request patch.
 
 ## [1.4.0] - 2026-11-21
 
