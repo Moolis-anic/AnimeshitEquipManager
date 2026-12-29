@@ -16,6 +16,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GameDir>F:\Games\EscapeFromTarkov</GameDir>
     <PluginDir>$(GameDir)\BepInEx\plugins\AnimeshitEquipManager</PluginDir>
+    <DistDir>$(GameDir)\workbuddy\AnimeshitEquipManager\dist</DistDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -93,9 +94,12 @@
   </ItemGroup>
 
   <Target Name="DeployToGame" AfterTargets="Build">
-    <MakeDir Directories="$(PluginDir)" />
+    <MakeDir Directories="$(PluginDir);$(DistDir)\BepInEx\plugins\AnimeshitEquipManager\lang" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(PluginDir)\lang" SkipUnchangedFiles="true" />
+    <!-- Stage a mirror of the game folder layout so dist\ can be zipped as-is. -->
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\BepInEx\plugins\AnimeshitEquipManager" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(DistDir)\BepInEx\plugins\AnimeshitEquipManager\lang" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>
