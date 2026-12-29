@@ -21,6 +21,7 @@ namespace AnimeshitEquipManager.Patches
 			ItemContext itemContext,
 			ContextInteractions<EItemInfoButton> __result)
 		{
+			if (!EquipManagerPlugin.GearManagerEnabled) return;
 			if (__result == null || itemContext?.Item == null) return;
 
 			SlotItemAddress slotAddress = itemContext.Item.CurrentAddress as SlotItemAddress;
