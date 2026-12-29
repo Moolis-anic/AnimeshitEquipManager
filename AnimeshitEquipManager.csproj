@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>AnimeshitEquipManager</AssemblyName>
     <RootNamespace>AnimeshitEquipManager</RootNamespace>
-    <Version>2.0.1</Version>
+    <Version>2.0.3-alpha</Version>
     <!-- Properties/AssemblyInfo.cs carries the assembly attributes; keep it as the single source. -->
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateDependencyFile>false</GenerateDependencyFile>
@@ -16,6 +16,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GameDir>F:\Games\EscapeFromTarkov</GameDir>
     <PluginDir>$(GameDir)\BepInEx\plugins\AnimeshitEquipManager</PluginDir>
+    <DistDir>$(GameDir)\workbuddy\AnimeshitEquipManager\dist</DistDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -52,6 +53,10 @@
       <HintPath>$(GameDir)\BepInEx\interop\UnityEngine.UI.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(GameDir)\BepInEx\interop\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Il2Cppmscorlib">
       <HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
       <Private>false</Private>
@@ -71,6 +76,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- SPT 5.0 client HTTP helper (route calls to the SPT server). -->
+    <Reference Include="SPTushonka.Common">
+      <HintPath>$(GameDir)\BepInEx\plugins\sptushonka\SPTushonka.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Language resources deploy next to the DLL -->
     <None Include="lang\en.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -81,9 +94,12 @@
   </ItemGroup>
 
   <Target Name="DeployToGame" AfterTargets="Build">
-    <MakeDir Directories="$(PluginDir)" />
+    <MakeDir Directories="$(PluginDir);$(DistDir)\BepInEx\plugins\AnimeshitEquipManager\lang" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(PluginDir)\lang" SkipUnchangedFiles="true" />
+    <!-- Stage a mirror of the game folder layout so dist\ can be zipped as-is. -->
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\BepInEx\plugins\AnimeshitEquipManager" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(DistDir)\BepInEx\plugins\AnimeshitEquipManager\lang" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

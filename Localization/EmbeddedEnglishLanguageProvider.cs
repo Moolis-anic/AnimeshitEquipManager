@@ -74,6 +74,16 @@ namespace AnimeshitEquipManager.Localization
 					"for it; tick both to hide it everywhere. Default value: Player, AI (hidden " +
 					"for everyone). Teammate is kept from earlier versions but has no effect in " +
 					"this version.",
+
+				GroupBotAppearance = "Bot Appearance",
+				LabelBotEnabled = "Enable bot appearance",
+				DescBotEnabled =
+					"Master switch of the AI bot appearance module. When enabled, the server " +
+					"replaces generated bots' models according to the card presets edited in the " +
+					"web panel. Presets come from GF2 Skin Pack.",
+				LabelBotOpenPanel = "Open web panel hotkey",
+				DescBotOpenPanel =
+					"Press this key to open the Bot Appearance web panel in your browser (default F7).",
 			};
 		}
 	}

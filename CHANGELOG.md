@@ -5,6 +5,67 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3-alpha] - 2026-12-29
+
+### Added
+
+- Web control panel served by the server mod: `http://<server>:<port>/animeshitequipmanager`
+  (`IModBlazorMetadata` + Razor page + `wwwroot/css/app.css`, linked from the SIC home page).
+  Boss and its followers share one bilingual card (17 cards / 36 bot types): 雷沙拉 Reshala,
+  格鲁哈尔 Glukhar, 基拉 Killa, 塔基拉 Tagilla, 施图尔曼 Shturman, 赛尼塔 Sanitar, 卡班 Kaban,
+  科隆泰 Kollontay, 兹里亚奇 Zryachiy, 游击队 Partisan, 楔子 The Wedge, 三狗小队 Knight / Big
+  Pipe / Birdeye, 邪教徒小队 Cultist Priest / Cultist Warrior, 拾荒者 Scav, USEC, BEAR,
+  黑色军团 Black Division. Each card picks `原版 vanilla`, `随机 random` or a preset with
+  artwork from the GF2 Skin Pack icons; changes are held as a draft until Save.
+- Random picks exclude presets fixed on any other card (the picker marks them "已固定：XX",
+  the random tile shows the selectable pool size); an empty pool falls back to vanilla with a
+  warning.
+- `GET /animeshit/equipmanager/icon/{preset}/{kind}` (kind: outfit / bottom / head) serves
+  preset artwork; an icon source abstraction keeps room for a future Animeshit pack.
+- `config.json` switched to per-card assignments `"cards": { "<cardId>": "vanilla|random|<preset>" }`;
+  a 2.0.2-alpha `categories` config is migrated automatically (boss > follower, pmc -> usec/bear,
+  scav -> scav card). The 36 event/special types outside the card table are listed read-only on
+  the page and stay vanilla.
+
+### Changed
+
+- Bot Appearance in the BepInEx settings page is reduced to `Enabled` and `OpenPanelKey`
+  (default **F7**). The 2.0.2-alpha per-category dropdowns and the client-side preset catalog
+  are removed and old config keys are cleaned up on load. The hotkey opens the web panel in the
+  browser through the server address; `Enabled` mirrors the server-side switch on startup and
+  only posts on user change.
+- `POST /animeshit/equipmanager/botappearance` now only accepts `{"enabled": bool}`;
+  `GET .../botpresets` returns presets, cards, unassigned types, random pool and settings.
+- Language bundles: en.json mirrors the trimmed chs.json; the bot section keeps
+  `GroupBotAppearance`, `LabelBotEnabled`, `DescBotEnabled` and adds `LabelBotOpenPanel`,
+  `DescBotOpenPanel`.
+
+## [2.0.2-alpha] - 2026-12-29
+
+### Added
+
+- Second settings section **Bot Appearance / 机器人外观** (AI bot model control): one master
+  switch plus one dropdown per bot category (`PMC`, `Scav`, `Boss`, `Follower`, `Raider`,
+  `Other`). Each dropdown offers `vanilla` (keep the generated model), `random` (random preset
+  per bot) and every preset name found in the GF2 Skin Pack database.
+- New server companion mod `AnimeshitEquipManager.Server` (SPT 5.0, `IModMetadata` +
+  `[Injectable] IOnLoad` like GF2 Skin Pack):
+  - reads GF2 Skin Pack `db/CustomClothing/*.json` + `db/CustomHeads/*.json` at startup and
+    pairs each head with its matching top (Body + Hands) and bottom (Feet) by character name
+    (`Top/Bottom/Head` and `upper/lower` suffixes stripped) into presets; unpaired entries are
+    logged. 25 presets from the shipped GF2 data (incl. `Mityl upper/lower`).
+  - postfix on `BotGenerator.PrepareAndGenerateBot` replaces `Customization.Head/Body/Hands/Feet`
+    (`MongoId?`) according to the selected category scheme; voice and dog tag stay vanilla.
+  - `GET /animeshit/equipmanager/botpresets`, `GET/POST /animeshit/equipmanager/botappearance`
+    (`StaticRouter`, same pattern as MoreCheckmarksBackend). Scheme is persisted to
+    `config.json` in the server mod folder.
+- Client keeps the same preset list locally (reads the GF2 db files from
+  `SPT_Runtime/user/mods/GF2 Skin Pack/db`) and POSTs the scheme to the server module on
+  startup and on every change via `SPTushonka.Common.Http.RequestHandler` (SPT 5.0's
+  replacement for SPT.Common.Http).
+- Build output now stages `dist/BepInEx/...` (client) and `dist/SPT_Runtime/...` (server) so
+  the whole `dist/` folder can be zipped and extracted over a game root.
+
 ## [2.0.1] - 2026-12-29
 
 ### Fixed

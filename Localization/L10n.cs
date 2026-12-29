@@ -214,6 +214,11 @@ namespace AnimeshitEquipManager.Localization
 			options.LabelSafetyNet = GetString(root, "LabelSafetyNet");
 			options.DescSafetyNet = GetString(root, "DescSafetyNet");
 			options.SlotDescriptionFormat = GetString(root, "SlotDescriptionFormat");
+			options.GroupBotAppearance = GetString(root, "GroupBotAppearance");
+			options.LabelBotEnabled = GetString(root, "LabelBotEnabled");
+			options.DescBotEnabled = GetString(root, "DescBotEnabled");
+			options.LabelBotOpenPanel = GetString(root, "LabelBotOpenPanel");
+			options.DescBotOpenPanel = GetString(root, "DescBotOpenPanel");
 			return options;
 		}
 
@@ -345,6 +350,12 @@ namespace AnimeshitEquipManager.Localization
 				LabelSafetyNet = user.LabelSafetyNet ?? fallback.LabelSafetyNet,
 				DescSafetyNet = user.DescSafetyNet ?? fallback.DescSafetyNet,
 				SlotDescriptionFormat = user.SlotDescriptionFormat ?? fallback.SlotDescriptionFormat,
+
+				GroupBotAppearance = user.GroupBotAppearance ?? fallback.GroupBotAppearance,
+				LabelBotEnabled = user.LabelBotEnabled ?? fallback.LabelBotEnabled,
+				DescBotEnabled = user.DescBotEnabled ?? fallback.DescBotEnabled,
+				LabelBotOpenPanel = user.LabelBotOpenPanel ?? fallback.LabelBotOpenPanel,
+				DescBotOpenPanel = user.DescBotOpenPanel ?? fallback.DescBotOpenPanel,
 			};
 		}
 
