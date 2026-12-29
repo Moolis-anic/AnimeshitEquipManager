@@ -46,5 +46,12 @@ namespace AnimeshitEquipManager
 		public string DescSafetyNet { get; set; }
 		/// <summary>Per-slot description; {0} = localized slot name.</summary>
 		public string SlotDescriptionFormat { get; set; }
+
+		// AI bot appearance module (second section of the settings page).
+		public string GroupBotAppearance { get; set; }
+		public string LabelBotEnabled { get; set; }
+		public string DescBotEnabled { get; set; }
+		public string LabelBotOpenPanel { get; set; }
+		public string DescBotOpenPanel { get; set; }
 	}
 }

@@ -52,6 +52,10 @@
       <HintPath>$(GameDir)\BepInEx\interop\UnityEngine.UI.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(GameDir)\BepInEx\interop\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Il2Cppmscorlib">
       <HintPath>$(GameDir)\BepInEx\interop\Il2Cppmscorlib.dll</HintPath>
       <Private>false</Private>
@@ -66,6 +70,14 @@
     </Reference>
     <Reference Include="Diz.Binding">
       <HintPath>$(GameDir)\BepInEx\interop\Diz.Binding.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- SPT 5.0 client HTTP helper (route calls to the SPT server). -->
+    <Reference Include="SPTushonka.Common">
+      <HintPath>$(GameDir)\BepInEx\plugins\sptushonka\SPTushonka.Common.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

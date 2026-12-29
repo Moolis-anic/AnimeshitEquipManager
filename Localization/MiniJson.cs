@@ -29,6 +29,19 @@ namespace AnimeshitEquipManager.Localization
 			return obj;
 		}
 
+		/// <summary>Parses any root value (object, array, string, ...); arrays become List&lt;object&gt;.</summary>
+		internal static object ParseValue(string json)
+		{
+			if (json == null) throw new FormatException("JSON input is null");
+
+			var parser = new Parser(json);
+			parser.SkipWhitespace();
+			object value = parser.ParseValue();
+			parser.SkipWhitespace();
+			if (!parser.AtEnd) throw parser.Error("unexpected trailing content");
+			return value;
+		}
+
 		private sealed class Parser
 		{
 			private readonly string _text;

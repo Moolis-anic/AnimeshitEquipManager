@@ -69,6 +69,10 @@ namespace AnimeshitEquipManager
 
 			Visibility.Bind(base.Config);
 
+			// Second module: AI bot appearance. Owns the [Bot Appearance] entries and posts
+			// the scheme to the companion server mod.
+			BotAppearanceControl.Bind(base.Config);
+
 			// Master switch of the equipment display features. Turning it off restores every
 			// hidden model immediately and stops the hiding and the context menu; turning it
 			// back on re-applies the current configuration at once.
@@ -108,6 +112,7 @@ namespace AnimeshitEquipManager
 		public override bool Unload()
 		{
 			Visibility.Reset();
+			BotAppearanceControl.Unbind();
 			L10n.LanguageChanged -= OnLanguageChanged;
 			if (_gearSwitchEntry != null)
 			{
@@ -140,6 +145,9 @@ namespace AnimeshitEquipManager
 			// configured safety net re-forces captured renderers at its interval. Everything
 			// else is event-driven: toggles, registrations, model rebuilds.
 			Visibility.Reconcile();
+
+			// Bot appearance web panel hotkey (default F7).
+			BotAppearanceControl.Tick();
 
 			if (_languageRebindPending)
 			{
@@ -325,6 +333,7 @@ namespace AnimeshitEquipManager
 				if (_verboseEntry != null) VerboseLogging = _verboseEntry.Value;
 
 				Visibility.RebindForLanguage();
+				BotAppearanceControl.RebindForLanguage();
 				_config.Save();
 			}
 			catch (Exception ex)
