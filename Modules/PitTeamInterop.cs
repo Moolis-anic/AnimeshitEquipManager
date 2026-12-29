@@ -17,6 +17,8 @@ namespace AnimeshitEquipManager.Modules
 		private const string BossPlayersTypeName = "pitTeam.Modules.BossPlayers";
 		private const string InstanceMemberName  = "Instance";
 		private const string FollowersFieldName  = "_followersByProfileId";
+		private const string FollowersListFieldName  = "_followers";
+		private const string ShallBeFollowerFieldName = "_shallBeFollower";
 
 		// Avoid probing too frequently, because pitTeam may not be initialized yet, and reflection may throw exceptions.
 		private const int ProbeCooldownMs = 2000;
@@ -24,12 +26,44 @@ namespace AnimeshitEquipManager.Modules
 		private static PropertyInfo _instanceProperty;
 		private static FieldInfo     _instanceField;
 		private static FieldInfo     _followersField;
+		private static FieldInfo     _followersListField;
+		private static FieldInfo     _shallBeFollowerField;
 		private static bool _resolved;
 		private static bool _loggedUnavailable;
 		private static int  _lastProbeTick;
 		private static bool _dumpedEmptyFollowers;
 		private static bool _dumpedNonEmptyFollowers;
 		private static bool _loggedNullInstance;
+
+		/// <summary>The resolved pitTeam BossPlayers type, for patches that target its methods.</summary>
+		private static Type _bossPlayersType;
+
+		/// <summary>
+		/// The pitTeam BossPlayers type once resolved. Patches that need to hook its methods
+		/// (the follower recruitment) resolve their target from here at patch time.
+		/// </summary>
+		internal static bool TryGetBossPlayersType(out Type type)
+		{
+			EnsureInit(true);
+			type = _bossPlayersType;
+			return type != null;
+		}
+
+		/// <summary>Short cache of BossPlayers.Instance, invalidated every few seconds.</summary>
+		private const int InstanceCacheMs = 1000;
+		private static object _cachedInstance;
+		private static int _instanceCachedUntil;
+		private static bool _instanceCached;
+
+		/// <summary>
+		/// Players whose full teammate scan failed recently: they are skipped without scanning
+		/// until the window expires, so the reconcile cadence cannot turn the scan chain into a
+		/// per-frame reflection load.
+		/// </summary>
+		private const int NotTeammateTtlMs = 2000;
+		private const int MaxNotTeammateEntries = 512;
+		private static readonly Dictionary<Player, int> _notTeammateUntil =
+			new Dictionary<Player, int>();
 
 		private const string PluginGuid = "xyz.pit.fireteam";
 
@@ -69,6 +103,17 @@ namespace AnimeshitEquipManager.Modules
 			}
 		}
 
+		/// <summary>Diagnostics for the audience resolver: whether the menu profile sources exist.</summary>
+		internal static int ProfileSourceCount
+		{
+			get { return ProfileSources.Count; }
+		}
+
+		internal static bool ProfileSourcesResolved
+		{
+			get { return _profileSourcesResolved; }
+		}
+
 		/// <summary>
 		/// pitTeam available and its singleton instance already created. Load ordering only
 		/// guarantees the assembly is loaded, not that BossPlayers has been instantiated.
@@ -88,12 +133,29 @@ namespace AnimeshitEquipManager.Modules
 		private static bool TryGetInstance(out object instance)
 		{
 			instance = null;
+
+			// The singleton is read once per call from every teammate probe, and probes run for
+			// every tracked model at the reconcile cadence. Cache the reflected value for a short
+			// window so the steady state costs a dictionary lookup instead of a reflection call.
+			int now = MonoClock.Now;
+			if (_instanceCached && unchecked(now - _instanceCachedUntil) < 0)
+			{
+				instance = _cachedInstance;
+				return instance != null;
+			}
+
+			_instanceCached = true;
+			_instanceCachedUntil = now + InstanceCacheMs;
+			_cachedInstance = null;
+
 			try
 			{
 				if (_instanceProperty != null) instance = _instanceProperty.GetValue(null);
 				else if (_instanceField != null) instance = _instanceField.GetValue(null);
 			}
 			catch { return false; }
+
+			_cachedInstance = instance;
 			return true;
 		}
 
@@ -110,14 +172,24 @@ namespace AnimeshitEquipManager.Modules
 		/// </summary>
 		internal static void PollProfileSources()
 		{
+			bool wasResolved = _profileSourcesResolved;
 			EnsureProfileSources();
+
+			// First successful discovery: the discovered profiles can already back tracked views
+			// that resolved as Unknown before (squad portraits opened while pitTeam was still
+			// loading its roster). One refresh re-classifies them; the discovery is event-driven
+			// after this, because the sources are scanned live at resolution time.
+			if (!wasResolved && _profileSourcesResolved)
+			{
+				Visibility.RefreshAll();
+			}
 		}
 
 		private static void EnsureInit(bool force)
 		{
 			if (_resolved) return;
 
-			int now = Environment.TickCount;
+			int now = MonoClock.Now;
 			if (!force && unchecked(now - _lastProbeTick) < ProbeCooldownMs) return;
 			_lastProbeTick = now;
 
@@ -132,6 +204,8 @@ namespace AnimeshitEquipManager.Modules
 				return;
 			}
 
+			_bossPlayersType = t;
+
 			// 1) Static property Instance
 			_instanceProperty = t.GetProperty(InstanceMemberName,
 				BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
@@ -144,6 +218,15 @@ namespace AnimeshitEquipManager.Modules
 			_followersField = t.GetField(FollowersFieldName,
 				BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
 
+			// Optional accelerators: the follower list is filled at the same moment as the
+			// dictionary but is also present before a raid, and _shallBeFollower marks a bot
+			// that is about to become a follower, which closes the recruitment race that
+			// Player.Init otherwise loses.
+			_followersListField = t.GetField(FollowersListFieldName,
+				BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+			_shallBeFollowerField = t.GetField(ShallBeFollowerFieldName,
+				BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+
 			if ((_instanceProperty == null && _instanceField == null) || _followersField == null)
 			{
 				LogInfo("pitTeam detected but expected members missing (Instance=" +
@@ -154,7 +237,9 @@ namespace AnimeshitEquipManager.Modules
 			}
 
 			_resolved = true;
-			LogInfo("pitTeam detected: teammate recognition enabled via BossPlayers._followersByProfileId.");
+			LogInfo("pitTeam detected: teammate recognition enabled via BossPlayers._followersByProfileId" +
+					(_followersListField != null ? " + _followers" : "") +
+					(_shallBeFollowerField != null ? " + _shallBeFollower" : "") + ".");
 		}
 
 		/// <summary>
@@ -211,62 +296,152 @@ namespace AnimeshitEquipManager.Modules
 			string profileId = player.ProfileId;
 			if (string.IsNullOrEmpty(profileId)) return false;
 
-			IDictionary dict;
+			// A failed full scan is remembered for a short window: an unrecruited bot stays
+			// unrecruited for seconds, and this method runs for every tracked model at the
+			// reconcile cadence, so the list scans must not run per call.
+			int now = MonoClock.Now;
+			int notTeammateUntil;
+			if (_notTeammateUntil.TryGetValue(player, out notTeammateUntil) &&
+				unchecked(now - notTeammateUntil) < 0)
+			{
+				return false;
+			}
+
+			IDictionary dict = null;
 			try
 			{
 				dict = _followersField.GetValue(instance) as IDictionary;
 			}
 			catch { return false; }
 
-			if (dict == null) return false;
-
-			// Strategy 1: Directly check if the key exists in the dictionary.
+			// Strategy 1: directly check if the key exists in the dictionary.
 			// _followersByProfileId[bot.ProfileId] = _follower
 			try
 			{
-				if (dict.Contains(profileId))
+				if (dict != null && dict.Contains(profileId))
 				{
+					_notTeammateUntil.Remove(player);
 					DiagnoseFollowers(dict, profileId, true);
 					return true;
 				}
 			}
 			catch { /* key not found in value */ }
 
-			// Strategy 2: Scan values, use reflection to match BotOwner.ProfileId / Player references.
-			bool matched = ScanValues(dict, player, profileId);
+			// Strategy 2: scan the follower list itself, then the pending-follower set, then the
+			// dictionary values. The list and the pending set also match during the recruitment
+			// race, before the dictionary learns the profile, and while a raid winds down.
+			bool matched =
+				ScanCollection(ReadInstanceField(instance, _followersListField), player, profileId) ||
+				ScanShallBeFollower(instance, profileId) ||
+				ScanValues(dict, player, profileId);
+
+			if (matched)
+			{
+				_notTeammateUntil.Remove(player);
+			}
+			else
+			{
+				if (_notTeammateUntil.Count >= MaxNotTeammateEntries) PruneNotTeammate(now);
+				_notTeammateUntil[player] = now + NotTeammateTtlMs;
+			}
+
 			DiagnoseFollowers(dict, profileId, matched);
 			return matched;
 		}
 
+		private static void PruneNotTeammate(int now)
+		{
+			var expired = new List<Player>(8);
+			foreach (KeyValuePair<Player, int> entry in _notTeammateUntil)
+			{
+				if (entry.Key == null || unchecked(now - entry.Value) >= 0) expired.Add(entry.Key);
+			}
+			for (int i = 0; i < expired.Count; i++) _notTeammateUntil.Remove(expired[i]);
+		}
+
+		/// <summary>
+		/// Reads a collection member of the pitTeam singleton. Reflection only returns object, so
+		/// the value is soft-cast to the non-generic IEnumerable here: a field whose type changed
+		/// or that is not a collection simply yields null instead of throwing.
+		/// </summary>
+		private static IEnumerable ReadInstanceField(object instance, FieldInfo field)
+		{
+			if (instance == null || field == null) return null;
+			try { return field.GetValue(instance) as IEnumerable; }
+			catch { return null; }
+		}
+
+		private static bool ScanShallBeFollower(object instance, string profileId)
+		{
+			if (_shallBeFollowerField == null) return false;
+
+			ICollection<string> set;
+			try { set = _shallBeFollowerField.GetValue(instance) as ICollection<string>; }
+			catch { return false; }
+
+			if (set == null) return false;
+			try { return set.Contains(profileId); }
+			catch { return false; }
+		}
+
 		private static bool ScanValues(IDictionary dict, Player player, string profileId)
 		{
+			if (dict == null) return false;
+
 			foreach (DictionaryEntry entry in dict)
 			{
-				object value = entry.Value;
-				if (value == null) continue;
-
-				if (ReferenceEquals(value, player)) return true;
-
-				string valueProfileId = ReadStringMember(value, "ProfileId");
-				if (!string.IsNullOrEmpty(valueProfileId) && valueProfileId == profileId) return true;
-
-				object owner =
-					ReadMember(value, "BotOwner") ??
-					ReadMember(value, "Player") ??
-					ReadMember(value, "_botOwner") ??
-					ReadMember(value, "_player");
-				if (owner == null) continue;
-
-				if (ReferenceEquals(owner, player)) return true;
-
-				string ownerProfileId = ReadStringMember(owner, "ProfileId");
-				if (!string.IsNullOrEmpty(ownerProfileId) && ownerProfileId == profileId) return true;
-
-				// BotOwner.GetPlayer exposed EFT.Player usually
-				object ownerPlayer = ReadMember(owner, "GetPlayer") ?? ReadMember(owner, "Player");
-				if (ReferenceEquals(ownerPlayer, player)) return true;
+				if (MatchesPlayer(entry.Value, player, profileId)) return true;
 			}
 			return false;
+		}
+
+		/// <summary>
+		/// Scans a plain collection such as BossPlayers._followers, whose items are follower
+		/// wrappers instead of dictionary entries.
+		/// </summary>
+		private static bool ScanCollection(IEnumerable items, Player player, string profileId)
+		{
+			if (items == null) return false;
+
+			try
+			{
+				foreach (object value in items)
+				{
+					if (MatchesPlayer(value, player, profileId)) return true;
+				}
+			}
+			catch { }
+			return false;
+		}
+
+		/// <summary>
+		/// Matches a follower wrapper against a live player through references and profile ids,
+		/// with reflection since the wrapper types are pitTeam internals.
+		/// </summary>
+		private static bool MatchesPlayer(object value, Player player, string profileId)
+		{
+			if (value == null) return false;
+
+			if (ReferenceEquals(value, player)) return true;
+
+			string valueProfileId = ReadStringMember(value, "ProfileId");
+			if (!string.IsNullOrEmpty(valueProfileId) && valueProfileId == profileId) return true;
+
+			object owner =
+				ReadMember(value, "BotOwner") ??
+				ReadMember(value, "Player") ??
+				ReadMember(value, "_botOwner") ??
+				ReadMember(value, "_player");
+			if (owner == null) return false;
+
+			if (ReferenceEquals(owner, player)) return true;
+
+			string ownerProfileId = ReadStringMember(owner, "ProfileId");
+			if (!string.IsNullOrEmpty(ownerProfileId) && ownerProfileId == profileId) return true;
+
+			// BotOwner.GetPlayer exposed EFT.Player usually
+			object ownerPlayer = ReadMember(owner, "GetPlayer") ?? ReadMember(owner, "Player");
+			return ReferenceEquals(ownerPlayer, player);
 		}
 
 		/// <summary>
@@ -279,7 +454,7 @@ namespace AnimeshitEquipManager.Modules
 		{
 			if (_profileSourcesResolved) return;
 
-			int now = Environment.TickCount;
+			int now = MonoClock.Now;
 			if (unchecked(now - _lastProfileSourceProbe) < ProbeCooldownMs) return;
 			_lastProfileSourceProbe = now;
 
@@ -773,6 +948,8 @@ namespace AnimeshitEquipManager.Modules
 
 		private static void DiagnoseFollowers(IDictionary dict, string profileId, bool matched)
 		{
+			if (dict == null) return;
+
 			if (dict.Count == 0)
 			{
 				if (_dumpedEmptyFollowers) return;

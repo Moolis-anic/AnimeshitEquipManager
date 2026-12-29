@@ -57,6 +57,8 @@ namespace AnimeshitEquipManager.Modules
 					}
 					RememberProfile(player, audience);
 				}
+				LogResolution("view", equipmentId, audience,
+					player.IsYourPlayer ? "isYourPlayer" : "livePlayer", ProfileIdOf(player));
 				return audience;
 			}
 
@@ -69,6 +71,7 @@ namespace AnimeshitEquipManager.Modules
 			string sessionEquipmentId = SessionEquipmentId();
 			if (!string.IsNullOrEmpty(sessionEquipmentId) && sessionEquipmentId == equipmentId)
 			{
+				LogResolution("preview", equipmentId, Audience.Player, "sessionEquipment", null);
 				return Remember(equipmentId, Audience.Player);
 			}
 
@@ -76,15 +79,22 @@ namespace AnimeshitEquipManager.Modules
 			// equipment those profiles own is what identifies them.
 			if (PitTeamInterop.TeammateOwnsEquipment(equipmentId))
 			{
+				LogResolution("preview", equipmentId, Audience.Teammate, "teammateEquipment", null);
 				return Remember(equipmentId, Audience.Teammate);
 			}
 
 			// The owner chain of the equipment links back to its profile, which covers previews whose
 			// equipment id differs from the session equipment, for example the other side's model on
 			// the side selection screen.
-			Audience profileAudience = AudienceOfProfile(EquipmentProfileId(view));
-			if (profileAudience != Audience.Unknown) return Remember(equipmentId, profileAudience);
+			string profileId = EquipmentProfileId(EquipmentOf(view));
+			Audience profileAudience = AudienceOfProfile(profileId);
+			if (profileAudience != Audience.Unknown)
+			{
+				LogResolution("preview", equipmentId, profileAudience, "profileChain", profileId);
+				return Remember(equipmentId, profileAudience);
+			}
 
+			LogResolution("preview", equipmentId, Audience.Unknown, "unresolved", profileId);
 			return Audience.Unknown;
 		}
 
@@ -95,24 +105,113 @@ namespace AnimeshitEquipManager.Modules
 		}
 
 		/// <summary>
+		/// Registers an equipment whose owner was identified outside the ordinary resolution paths.
+		/// PitFireTeam builds squad portraits, hiring previews and the profile window from an
+		/// OtherPlayerProfile that only exists while its building coroutine runs, so the profile is
+		/// never reachable through the plugin object graph; the constructor patch therefore hands
+		/// the equipment over here the moment it is built. Later requests for the same equipment id
+		/// (the avatar icon, the 3D preview, the profile window model) then resolve as Teammate.
+		/// Returns true when the registration changed a cached audience, so the caller can decide
+		/// whether a view refresh is worth its cost.
+		/// </summary>
+		internal static bool RegisterExternalOwner(string equipmentId, Audience audience, string accountId)
+		{
+			if (string.IsNullOrEmpty(equipmentId) || audience == Audience.Unknown) return false;
+			if (!EquipmentOwners.TryGetValue(equipmentId, out Audience existing))
+			{
+				EquipmentOwners[equipmentId] = audience;
+				LogExternalRegistration(equipmentId, audience, accountId);
+				return true;
+			}
+			if (existing == Audience.AI)
+			{
+				// A raid classification that raced ahead of the profile screen: the wrapped profile
+				// is the stronger evidence, because the AI mark comes from a bot that had not been
+				// recruited yet.
+				EquipmentOwners[equipmentId] = audience;
+				LogExternalRegistration(equipmentId, audience, accountId);
+				return true;
+			}
+			return false;
+		}
+
+		private static void LogExternalRegistration(string equipmentId, Audience audience, string accountId)
+		{
+			var log = EquipManagerPlugin.Log;
+			if (log == null) return;
+			log.LogInfo("[Owners] registered external " + audience +
+				" equipment=" + equipmentId +
+				" accountId=" + (accountId ?? "(none)"));
+		}
+
+		/// <summary>
+		/// One bounded line per (context, equipment, audience, resolution path). This makes a
+		/// silent misclassification visible in the log: which path claimed a model, whether the
+		/// teammate profile sources were discovered, and which profile the owner chain pointed at.
+		/// </summary>
+		private static void LogResolution(
+			string context, string equipmentId, Audience audience, string via, string profileId)
+		{
+			// Diagnostics only: every tracked model re-resolves at the reconcile cadence and this
+			// method would otherwise allocate its key string on each pass.
+			if (!EquipManagerPlugin.VerboseLogging) return;
+			if (LoggedResolutions.Count >= MaxResolutionLogs) return;
+
+			string key = context + "|" + equipmentId + "|" + audience + "|" + via;
+			if (!LoggedResolutions.Add(key)) return;
+
+			var log = EquipManagerPlugin.Log;
+			if (log == null) return;
+
+			log.LogInfo("[Owners] " + context +
+				" equipment=" + (equipmentId ?? "(none)") +
+				" audience=" + audience +
+				" via=" + via +
+				" profile=" + (profileId ?? "(none)") +
+				" sources=" + PitTeamInterop.ProfileSourceCount +
+				" sourcesResolved=" + PitTeamInterop.ProfileSourcesResolved);
+		}
+
+		/// <summary>
 		/// Audience of a live player: the local player, a PitFireTeam teammates, a player that was
 		/// already registered, or an AI.
 		/// </summary>
 		private static Audience AudienceOfPlayer(Player player)
 		{
 			if (player.IsYourPlayer) return Audience.Player;
+
+			string profileId = ProfileIdOf(player);
+
+			// Cheap dictionary hits first: every tracked model re-resolves at the reconcile
+			// cadence, so the reflective teammate scans must only run for players that are not
+			// settled yet. AI is never written to ProfileOwners, so a settled mark is always
+			// Player or Teammate and never hides a late recruitment.
+			if (!string.IsNullOrEmpty(profileId))
+			{
+				Audience known;
+				if (ProfileOwners.TryGetValue(profileId, out known) && known != Audience.Unknown)
+				{
+					return known;
+				}
+			}
+
 			if (PitTeamInterop.IsTeammate(player)) return Audience.Teammate;
 
 			// PitFireTeam only lists its followers while it tracks a raid. Before that, the same player
 			// is matched through the profiles PitFireTeam loaded, otherwise a teammate would stay "AI"
 			// and keep the slots that only AI is supposed to show.
-			if (!PitTeamInterop.Ready && PitTeamInterop.IsTeammateProfile(ProfileIdOf(player)))
+			if (!PitTeamInterop.Ready && PitTeamInterop.IsTeammateProfile(profileId))
 			{
 				return Audience.Teammate;
 			}
 
+			// The Player.Init registration of a bot is the leftover classification; it is only
+			// consulted for a player that was never identified as anything else.
 			Owner owner;
-			if (Players.TryGetValue(player, out owner)) return owner.Audience;
+			if (Players.TryGetValue(player, out owner) && owner.Audience != Audience.AI)
+			{
+				return owner.Audience;
+			}
 
 			return player.IsAI ? Audience.AI : Audience.Unknown;
 		}
@@ -147,16 +246,17 @@ namespace AnimeshitEquipManager.Modules
 		{
 			if (player == null || audience == Audience.Unknown) return;
 
+			// AI is the leftover classification and is never remembered: a teammate that was
+			// misclassified while PitFireTeam was not ready yet must not poison the profile or
+			// the equipment caches, otherwise later previews inherit the wrong audience.
+			if (audience == Audience.AI) return;
+
 			try
 			{
 				Profile profile = player.Profile;
 				if (profile == null) return;
 
 				if (!string.IsNullOrEmpty(profile.Id)) ProfileOwners[profile.Id] = audience;
-
-				// Equipment of an AI is deliberately not remembered: it is the leftover classification and
-				// would be inherited by every preview of the same gear.
-				if (audience == Audience.AI) return;
 
 				Inventory inventory = profile.Inventory;
 				InventoryEquipment equipment = inventory != null ? inventory.Equipment : null;
@@ -199,13 +299,52 @@ namespace AnimeshitEquipManager.Modules
 		}
 
 		/// <summary>
+		/// Audience of an equipment that is rendered without a SlotView, for example the clone the
+		/// game passes to PlayerIconRequest for an avatar icon. Same resolution order as the preview
+		/// path of Resolve, but driven by the equipment instance alone. Unknown is not cached.
+		/// </summary>
+		internal static Audience ResolveEquipmentAudience(InventoryEquipment equipment)
+		{
+			if (equipment == null) return Audience.Unknown;
+
+			string equipmentId = equipment.Id;
+			if (string.IsNullOrEmpty(equipmentId)) return Audience.Unknown;
+
+			Audience cached;
+			if (EquipmentOwners.TryGetValue(equipmentId, out cached)) return cached;
+
+			string sessionEquipmentId = SessionEquipmentId();
+			if (!string.IsNullOrEmpty(sessionEquipmentId) && sessionEquipmentId == equipmentId)
+			{
+				LogResolution("equipment", equipmentId, Audience.Player, "sessionEquipment", null);
+				return Remember(equipmentId, Audience.Player);
+			}
+
+			if (PitTeamInterop.TeammateOwnsEquipment(equipmentId))
+			{
+				LogResolution("equipment", equipmentId, Audience.Teammate, "teammateEquipment", null);
+				return Remember(equipmentId, Audience.Teammate);
+			}
+
+			string profileId = EquipmentProfileId(equipment);
+			Audience profileAudience = AudienceOfProfile(profileId);
+			if (profileAudience != Audience.Unknown)
+			{
+				LogResolution("equipment", equipmentId, profileAudience, "profileChain", profileId);
+				return Remember(equipmentId, profileAudience);
+			}
+
+			LogResolution("equipment", equipmentId, Audience.Unknown, "unresolved", profileId);
+			return Audience.Unknown;
+		}
+
+		/// <summary>
 		/// Profile id that owns the equipment a preview renders. The profile is only reachable through
 		/// the owner chain of the equipment and that chain is game-version specific, so the members are
 		/// looked up by name; a missing member simply leaves the preview unknown.
 		/// </summary>
-		private static string EquipmentProfileId(PlayerBody.SlotView view)
+		private static string EquipmentProfileId(InventoryEquipment equipment)
 		{
-			InventoryEquipment equipment = EquipmentOf(view);
 			if (equipment == null) return null;
 
 			object owner = ReadMember(equipment, OwnerMemberNames);
@@ -370,6 +509,10 @@ namespace AnimeshitEquipManager.Modules
 		/// <summary>Per type: members declared as a Profile, whatever their name.</summary>
 		private static readonly Dictionary<Type, MemberInfo[]> TypedMembers =
 			new Dictionary<Type, MemberInfo[]>();
+
+		/// <summary>Bounded diagnostic: one line per distinct audience resolution.</summary>
+		private static readonly HashSet<string> LoggedResolutions = new HashSet<string>();
+		private const int MaxResolutionLogs = 32;
 
 		// The owner/profile chain of an item is not part of this plugin's compile-time contract with
 		// the game, so the members are looked up by name.

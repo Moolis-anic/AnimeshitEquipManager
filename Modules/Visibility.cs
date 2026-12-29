@@ -15,6 +15,16 @@ namespace AnimeshitEquipManager.Modules
 {
 	internal static class Visibility
 	{
+		/// <summary>
+		/// The master switch of the equipment display features. Bookkeeping (tracking, ownership
+		/// caches) keeps running while it is off, so re-enabling restores the correct state with
+		/// a single RefreshAll; only the visible effects are gated.
+		/// </summary>
+		private static bool Active
+		{
+			get { return EquipManagerPlugin.GearManagerEnabled; }
+		}
+
 		internal static void Track(PlayerBody.SlotView view)
 		{
 			if (view == null || !Visibility.Slots.Contains(view.EquipmentSlot))
@@ -22,28 +32,51 @@ namespace AnimeshitEquipManager.Modules
 				return;
 			}
 			Visibility.Views.Add(view);
+			Visibility.Dirty.Add(view);
 			Visibility.Refresh(view);
 		}
 
-		private static void Refresh(PlayerBody.SlotView view)
+		/// <summary>
+		/// Full re-resolution of one view. Runs only for dirty views (newly tracked, ownership
+		/// information changed, the configuration was toggled) and for views whose slot model is
+		/// still watched while loading; a clean view returns its cached audience without touching
+		/// reflection, Unity or the log. This is what keeps the steady state free of per-frame
+		/// work: nothing marks views dirty except real events.
+		/// </summary>
+		private static Audience Refresh(PlayerBody.SlotView view)
 		{
+			// The master switch gates only the visible effects: the view stays tracked (the
+			// dirty flag is kept), so re-enabling the features re-resolves it in one pass.
+			if (!Active) return Audience.Unknown;
+
+			// A pending view must keep re-running until its renderers appear or the watch
+			// expires, whatever its cached state says.
+			if (!PendingModels.ContainsKey(view) && !Visibility.Dirty.Contains(view))
+			{
+				Audience cached;
+				return Resolved.TryGetValue(view, out cached) ? cached : Audience.Unknown;
+			}
+
 			Audience audience = Owners.Resolve(view);
 			bool hidden = Visibility.IsHidden(audience, view.EquipmentSlot);
 			LogTarget(view, audience, hidden);
 
+			Resolved[view] = audience;
+			Visibility.Dirty.Remove(view);
+
 			if (hidden)
 			{
 				Visibility.Apply(view);
-				return;
+				return audience;
 			}
 			Visibility.Restore(view);
+			return audience;
 		}
 
 		/// <summary>
-		/// Bounded diagnostic that shows which render targets are tracked and how they resolve.
-		/// It separates "no target tracked" from "target tracked but resolved as Unknown",
-		/// reports when a previously unknown target starts resolving, and dumps the ancestor chain
-		/// of preview models so their host component can be identified from the log alone.
+		/// Keeps the unknown set in sync on every pass and logs the transition lines only while
+		/// verbose logging is enabled; the per-slot lines allocate their key strings on every
+		/// reconcile pass otherwise.
 		/// </summary>
 		private static void LogTarget(PlayerBody.SlotView view, Audience audience, bool hidden)
 		{
@@ -54,18 +87,9 @@ namespace AnimeshitEquipManager.Modules
 				return;
 			}
 
-			if (Unknown.Remove(view))
-			{
-				EquipManagerPlugin.Log?.LogInfo("[Visibility] resolved slot=" + view.EquipmentSlot +
-					" audience=" + audience + " hidden=" + hidden);
-			}
+			Unknown.Remove(view);
 
-			LogOnce(view, audience, hidden);
-		}
-
-		private static void LogOnce(PlayerBody.SlotView view, Audience audience, bool hidden)
-		{
-			if (_targetLogs >= MaxTargetLogs) return;
+			if (!EquipManagerPlugin.VerboseLogging || _targetLogs >= MaxTargetLogs) return;
 
 			// One line per (slot, audience, equipment): the same gear resolves the same way for every
 			// model that renders it.
@@ -98,21 +122,49 @@ namespace AnimeshitEquipManager.Modules
 			}
 		}
 
+		/// <summary>
+		/// Hide the view. The first pass captures the original renderer states (which walks the
+		/// model hierarchy); every later pass only re-forces the already captured renderers,
+		/// because a hierarchy walk per view at the reconcile cadence is exactly the kind of work
+		/// that shows up in the frame time of a full raid.
+		/// </summary>
 		private static void Apply(PlayerBody.SlotView view)
 		{
-			Dictionary<Renderer, bool> dictionary;
-			if (!Visibility.Saved.TryGetValue(view, out dictionary))
+			Dictionary<Renderer, bool> states;
+			if (!Visibility.Saved.TryGetValue(view, out states))
 			{
-				Visibility.Saved.Add(view, dictionary = new Dictionary<Renderer, bool>());
+				Visibility.Saved.Add(view, states = new Dictionary<Renderer, bool>());
+				CaptureAndHide(view, states);
+				return;
 			}
 
-			HideRenderers(view.Renderers, dictionary);
+			// Nothing captured yet means the slot model had not finished loading; keep the full
+			// capture path so the fresh renderers are picked up as soon as they appear.
+			if (states.Count == 0)
+			{
+				CaptureAndHide(view, states);
+				return;
+			}
+
+			// Re-force the captured renderers without a hierarchy walk. Runs only for dirty
+			// views (track, toggle, ownership event) or while the model is watched loading; the
+			// low-frequency safety net covers renderer re-enables that happen outside those
+			// events.
+			foreach (Renderer renderer in states.Keys)
+			{
+				if (renderer != null && !renderer.forceRenderingOff) renderer.forceRenderingOff = true;
+			}
+		}
+
+		private static void CaptureAndHide(PlayerBody.SlotView view, Dictionary<Renderer, bool> states)
+		{
+			HideRenderers(view.Renderers, states);
 
 			if (view.Dresses != null)
 			{
 				foreach (Dress dress in view.Dresses)
 				{
-					if (dress != null) HideRenderers(dress.Renderers, dictionary);
+					if (dress != null) HideRenderers(dress.Renderers, states);
 				}
 			}
 
@@ -122,7 +174,18 @@ namespace AnimeshitEquipManager.Modules
 			GameObject model = view.Model;
 			if (model != null)
 			{
-				HideRenderers(model.GetComponentsInChildren<Renderer>(true), dictionary);
+				HideRenderers(model.GetComponentsInChildren<Renderer>(true), states);
+			}
+
+			if (states.Count > 0) return;
+
+			// The slot model loads asynchronously. When it has not spawned yet there is nothing to
+			// hide, so the view is watched every frame until its renderers appear, instead of
+			// letting the freshly loaded gear render visibly until the next throttled pass.
+			if ((model == null || view.Renderers == null || view.Renderers.Length == 0) &&
+				!PendingModels.ContainsKey(view))
+			{
+				PendingModels.Add(view, MonoClock.Now + PendingModelTimeoutMs);
 			}
 		}
 
@@ -148,6 +211,9 @@ namespace AnimeshitEquipManager.Modules
 			Visibility.Restore(view);
 			Visibility.Views.Remove(view);
 			Unknown.Remove(view);
+			Resolved.Remove(view);
+			Dirty.Remove(view);
+			PendingModels.Remove(view);
 		}
 
 		/// <summary>
@@ -181,7 +247,7 @@ namespace AnimeshitEquipManager.Modules
 		/// </summary>
 		internal static void Toggle(Audience audience, EquipmentSlot slot)
 		{
-			if (!Slots.Contains(slot)) return;
+			if (!Active || !Slots.Contains(slot)) return;
 
 			AudienceMask bit = BitOf(audience);
 			if (bit == 0) return;
@@ -214,6 +280,19 @@ namespace AnimeshitEquipManager.Modules
 			_config = config;
 			_fileValues = ReadFileValues(config);
 
+			// Safety net for the captured renderers of hidden views. The interval list doubles
+			// as an off switch: 0 disables the net entirely.
+			SafetyNetIntervalMs = config.Bind(
+				"Diagnostics",
+				"SafetyNetIntervalMs",
+				10000,
+				new ConfigDescription(
+					"Interval in milliseconds of the hidden-renderer safety net: re-forcing the " +
+					"already captured renderers of hidden views without any resolution or " +
+					"hierarchy walk, covering re-enables that happen outside the model " +
+					"lifecycle events (LOD swaps, animation control). 0 disables it.",
+					new AcceptableValueList<int>(2000, 5000, 10000, 0))).Value;
+
 			foreach (SlotSetting previous in SlotSettings)
 			{
 				previous.Entry.SettingChanged -= OnSlotSettingChanged;
@@ -228,27 +307,96 @@ namespace AnimeshitEquipManager.Modules
 		}
 
 		/// <summary>
-		/// Re-assert the visibility of every tracked view. Ownership information can arrive without a
-		/// user action (Hideout load, raid start, a profile screen filling its source), and the game
-		/// re-enables renderers whenever it rebuilds or re-syncs a model, so the hidden state is
-		/// verified at a fast cadence instead of being written once.
+		/// Event-driven residual work only. There is no periodic re-resolution: ownership
+		/// changes, configuration toggles and model rebuilds arrive as events that mark views
+		/// dirty, and a clean view costs nothing. What remains here is the per-frame watch of
+		/// slot models that were still loading when they were hidden, and the low-frequency
+		/// safety net for the captured renderers of hidden views.
 		/// </summary>
 		internal static void Reconcile()
 		{
-			if (Views.Count == 0) return;
+			if (!Active) return;
 
-			int now = Environment.TickCount;
+			// Views whose slot model was still loading when they were hidden must be re-applied
+			// as soon as their renderers appear, without waiting for any event.
+			if (PendingModels.Count > 0)
+			{
+				ReconcilePendingModels();
+			}
 
-			// Fast while something is still unknown (a preview that has to catch up with its source)
-			// or while something is hidden (the game may have re-enabled those renderers).
-			int interval = (Unknown.Count > 0 || Saved.Count > 0)
-				? VerifyingReconcileMs
-				: ReconcileMs;
+			// Cheap safety net: re-force the already captured renderers of hidden views at a
+			// low interval. No resolution, no hierarchy walks, no allocation; it only covers
+			// renderer re-enables that happen outside the model lifecycle events (LOD swaps,
+			// animation system control). 0 disables it.
+			if (SafetyNetIntervalMs > 0 && Saved.Count > 0)
+			{
+				int now = MonoClock.Now;
+				if (unchecked(now - _lastSafetyNetTick) >= SafetyNetIntervalMs)
+				{
+					_lastSafetyNetTick = now;
+					ReassertHidden();
+				}
+			}
+		}
 
-			if (unchecked(now - _lastReconcileTick) < interval) return;
-			_lastReconcileTick = now;
+		private static void ReassertHidden()
+		{
+			foreach (KeyValuePair<PlayerBody.SlotView, Dictionary<Renderer, bool>> hidden in Saved)
+			{
+				Dictionary<Renderer, bool> states = hidden.Value;
+				if (states == null) continue;
 
-			RefreshAll();
+				foreach (Renderer renderer in states.Keys)
+				{
+					if (renderer != null && !renderer.forceRenderingOff) renderer.forceRenderingOff = true;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Per-frame pass over the views whose slot model had not finished loading when they were
+		/// hidden. A view leaves the watch once its renderers have been captured, once it resolves
+		/// as visible or unresolvable, or when the deadline expires so an unresolvable preview
+		/// falls back to the throttled reconcile instead of a per-frame resolve.
+		/// </summary>
+		private static void ReconcilePendingModels()
+		{
+			_settled.Clear();
+			int now = MonoClock.Now;
+
+			foreach (KeyValuePair<PlayerBody.SlotView, int> pending in PendingModels)
+			{
+				PlayerBody.SlotView view = pending.Key;
+				if (view == null || !Views.Contains(view))
+				{
+					_settled.Add(view);
+					continue;
+				}
+
+				try
+				{
+					Audience audience = Refresh(view);
+
+					Dictionary<Renderer, bool> captured;
+					bool done =
+						audience == Audience.Unknown ||
+						!Saved.TryGetValue(view, out captured) ||
+						captured.Count > 0 ||
+						unchecked(now - pending.Value) >= 0;
+
+					if (done) _settled.Add(view);
+				}
+				catch
+				{
+					_settled.Add(view);
+				}
+			}
+
+			for (int i = 0; i < _settled.Count; i++)
+			{
+				PendingModels.Remove(_settled[i]);
+			}
+			_settled.Clear();
 		}
 
 		/// <summary>
@@ -693,15 +841,38 @@ namespace AnimeshitEquipManager.Modules
 		}
 
 		/// <summary>
-		/// Re-resolve every tracked SlotView. Cheap; call it whenever owner
-		/// information may have become available (Player.Init, toggle, menu open).
+		/// Re-resolve every tracked view. Called only by events: a configuration toggle, a
+		/// player or teammate profile registration, a follower recruitment, the profile source
+		/// discovery. Marks all views dirty first, because a clean view would otherwise return
+		/// its cached audience.
 		/// </summary>
 		internal static void RefreshAll()
 		{
+			if (!Active) return;
+			if (Views.Count == 0) return;
+
 			foreach (PlayerBody.SlotView view in Views)
 			{
+				Dirty.Add(view);
 				Refresh(view);
 			}
+		}
+
+		/// <summary>
+		/// Turn the display features off at runtime: restore every hidden renderer and clear
+		/// the effect state. Tracking and the ownership bookkeeping stay alive, so a later
+		/// re-enable re-applies the current configuration with a single RefreshAll.
+		/// </summary>
+		internal static void DisableAll()
+		{
+			foreach (PlayerBody.SlotView slotView in Views)
+			{
+				Visibility.Restore(slotView);
+			}
+			Visibility.Saved.Clear();
+			Resolved.Clear();
+			Dirty.Clear();
+			PendingModels.Clear();
 		}
 
 		internal static void Reset()
@@ -713,9 +884,42 @@ namespace AnimeshitEquipManager.Modules
 			Visibility.Views.Clear();
 			Visibility.Saved.Clear();
 			Unknown.Clear();
+			Resolved.Clear();
+			Dirty.Clear();
 			TargetKeys.Clear();
+			PendingModels.Clear();
+			_settled.Clear();
 			_targetLogs = 0;
 			Owners.Reset();
+		}
+
+		/// <summary>
+		/// Removes the items of every slot that is hidden for the audience from a clone of the
+		/// equipment. Used for avatar icon requests: the removed items change the icon hash, so a
+		/// fresh icon is rendered without the hidden gear and the untouched cache entry of the
+		/// visible gear is reused again once the gear is shown again.
+		/// Returns the number of removed items.
+		/// </summary>
+		internal static int StripHiddenSlots(Audience audience, InventoryEquipment equipment)
+		{
+			if (equipment == null || BitOf(audience) == 0) return 0;
+
+			int removed = 0;
+			for (int i = 0; i < ConfigSlots.Length; i++)
+			{
+				EquipmentSlot slot = ConfigSlots[i].Key;
+				if (!IsHidden(audience, slot)) continue;
+
+				try
+				{
+					Slot slotItem = equipment.GetSlot(slot);
+					if (slotItem == null || slotItem.ContainedItem == null) continue;
+					slotItem.RemoveItemWithoutRestrictions();
+					removed++;
+				}
+				catch { }
+			}
+			return removed;
 		}
 
 		/// <summary>Slot -> audiences the model is hidden from. Mirrors the bound entries.</summary>
@@ -733,10 +937,28 @@ namespace AnimeshitEquipManager.Modules
 			(EquipmentSlot)9,  (EquipmentSlot)4
 		};
 
-		private static readonly HashSet<PlayerBody.SlotView> Views = new HashSet<PlayerBody.SlotView>();
-		private static readonly HashSet<PlayerBody.SlotView> Unknown = new HashSet<PlayerBody.SlotView>();
-		private static readonly Dictionary<PlayerBody.SlotView, Dictionary<Renderer, bool>> Saved =
-			new Dictionary<PlayerBody.SlotView, Dictionary<Renderer, bool>>();
+private static readonly HashSet<PlayerBody.SlotView> Views = new HashSet<PlayerBody.SlotView>();
+private static readonly HashSet<PlayerBody.SlotView> Unknown = new HashSet<PlayerBody.SlotView>();
+
+/// <summary>Views that must be fully re-resolved on their next Refresh.</summary>
+private static readonly HashSet<PlayerBody.SlotView> Dirty = new HashSet<PlayerBody.SlotView>();
+
+/// <summary>Last resolved audience per view; the fast path of Refresh reads this.</summary>
+private static readonly Dictionary<PlayerBody.SlotView, Audience> Resolved =
+	new Dictionary<PlayerBody.SlotView, Audience>();
+
+private static readonly Dictionary<PlayerBody.SlotView, Dictionary<Renderer, bool>> Saved =
+	new Dictionary<PlayerBody.SlotView, Dictionary<Renderer, bool>>();
+
+/// <summary>
+/// Views whose slot model was still loading when they were hidden, with the tick deadline
+/// after which the per-frame watch gives up and falls back to the throttled reconcile.
+/// </summary>
+private static readonly Dictionary<PlayerBody.SlotView, int> PendingModels =
+	new Dictionary<PlayerBody.SlotView, int>();
+
+/// <summary>Reusable scratch list of ReconcilePendingModels; avoids a per-frame allocation.</summary>
+private static readonly List<PlayerBody.SlotView> _settled = new List<PlayerBody.SlotView>();
 
 		private const string LegacySection = "Slot Visibility";
 
@@ -768,16 +990,13 @@ namespace AnimeshitEquipManager.Modules
 
 		private const int MaxTargetLogs = 80;
 
-		/// <summary>Poll interval once everything is resolved and nothing is hidden.</summary>
-		private const int ReconcileMs = 2000;
+		/// <summary>How long a hidden view is watched per frame while its model loads.</summary>
+		private const int PendingModelTimeoutMs = 5000;
 
-		/// <summary>
-		/// Verification interval while a view is unknown or hidden: the game re-enables renderers when
-		/// it rebuilds a model, so the hidden state has to be re-asserted quickly.
-		/// </summary>
-		private const int VerifyingReconcileMs = 100;
+		/// <summary>Interval of the hidden-renderer safety net; 0 disables it.</summary>
+		private static int SafetyNetIntervalMs = 10000;
+		private static int _lastSafetyNetTick;
 
-		private static int _lastReconcileTick;
 		private static int _targetLogs;
 		private static readonly HashSet<string> TargetKeys = new HashSet<string>(StringComparer.Ordinal);
 

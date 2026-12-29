@@ -62,11 +62,15 @@
     <Compile Include="Localization\EmbeddedEnglishLanguageProvider.cs" />
     <Compile Include="Localization\L10n.cs" />
     <Compile Include="Modules\BotAppearanceControl.cs" />
+    <Compile Include="Modules\MonoClock.cs" />
     <Compile Include="Modules\Owners.cs" />
     <Compile Include="Modules\PitTeamInterop.cs" />
     <Compile Include="Modules\Visibility.cs" />
     <Compile Include="Patches\GearContextMenuPatch.cs" />
     <Compile Include="Patches\PlayerOwnerPatch.cs" />
+    <Compile Include="Patches\BossPlayersFollowerPatch.cs" />
+    <Compile Include="Patches\OtherPlayerProfilePatch.cs" />
+    <Compile Include="Patches\PlayerIconRequestPatch.cs" />
     <Compile Include="Patches\SlotLifecyclePatches.cs" />
     <Compile Include="Patches\SyncBotAppearancePatch.cs" />
     <Compile Include="Patches\TrackSlotCtorPatch.cs" />
