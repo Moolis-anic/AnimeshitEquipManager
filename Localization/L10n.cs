@@ -5,7 +5,6 @@ using System.Reflection;
 using BepInEx;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using Newtonsoft.Json;
 
 namespace AnimeshitEquipManager.Localization
 {
@@ -22,6 +21,36 @@ namespace AnimeshitEquipManager.Localization
 	{
 		private static string _languageCode;
 		private static LanguageOptions _options;
+
+		/// <summary>Mapped language code of the game language last detected ("en" / "chs").</summary>
+		private static string _gameCode = "en";
+
+		/// <summary>True once the game language was actually readable (not the English fallback).</summary>
+		private static bool _gameKnown;
+
+		/// <summary>Manual display language ("en" / "chs"); null follows the game language.</summary>
+		private static string _preferred;
+
+		internal static string GameLanguageCode
+		{
+			get { return _gameCode; }
+		}
+
+		internal static bool GameLanguageKnown
+		{
+			get { return _gameKnown; }
+		}
+
+		/// <summary>
+		/// Pin the display language ("en" / "chs"); null follows the game language again.
+		/// Reloads the bundle and raises LanguageChanged when the effective language changed.
+		/// </summary>
+		internal static void SetPreferredLanguage(string code)
+		{
+			if (_preferred == code) return;
+			_preferred = code;
+			Refresh();
+		}
 
 		private static Type _localizationType;
 		private static bool _localizationTypeResolved;
@@ -59,69 +88,6 @@ namespace AnimeshitEquipManager.Localization
 		}
 
 		/// <summary>
-		/// A (section, key) pair that a language file may use for the config entry.
-		/// </summary>
-		internal struct ConfigNamePair
-		{
-			internal readonly string Section;
-			internal readonly string Key;
-
-			internal ConfigNamePair(string section, string key)
-			{
-				Section = section;
-				Key = key;
-			}
-		}
-
-		/// <summary>
-		/// Every (section, key) pair the shipped language files can use for the config entry.
-		/// Used to adopt an already existing config section no matter which language made it.
-		/// </summary>
-		internal static List<ConfigNamePair> GetConfigNameCandidates()
-		{
-			var result = new List<ConfigNamePair>();
-			var seen = new HashSet<string>(StringComparer.Ordinal);
-
-			LanguageOptions fallback = EmbeddedEnglishLanguageProvider.Fallback;
-			if (fallback != null)
-			{
-				AddCandidate(result, seen, fallback.ConfigName, fallback.ConfigEnableSub1);
-			}
-
-			try
-			{
-				string dir = GetLangDirectory();
-				if (Directory.Exists(dir))
-				{
-					foreach (string file in Directory.GetFiles(dir, "*.json"))
-					{
-						try
-						{
-							var options = JsonConvert.DeserializeObject<LanguageOptions>(
-								File.ReadAllText(file));
-							if (options != null)
-							{
-								AddCandidate(result, seen, options.ConfigName, options.ConfigEnableSub1);
-							}
-						}
-						catch { }
-					}
-				}
-			}
-			catch { }
-
-			return result;
-		}
-
-		private static void AddCandidate(
-			List<ConfigNamePair> result, HashSet<string> seen, string section, string key)
-		{
-			if (string.IsNullOrEmpty(section) || string.IsNullOrEmpty(key)) return;
-			if (!seen.Add(section)) return;
-			result.Add(new ConfigNamePair(section, key));
-		}
-
-		/// <summary>
 		/// Every shipped language bundle (embedded English plus each lang/*.json file).
 		/// Used to recognize config sections that were created under another language.
 		/// </summary>
@@ -141,8 +107,7 @@ namespace AnimeshitEquipManager.Localization
 					{
 						try
 						{
-							var options = JsonConvert.DeserializeObject<LanguageOptions>(
-								File.ReadAllText(file));
+							var options = ParseLanguageOptions(File.ReadAllText(file));
 							AddOptions(result, seen, options);
 						}
 						catch { }
@@ -159,9 +124,9 @@ namespace AnimeshitEquipManager.Localization
 		{
 			if (options == null) return;
 
-			string marker = (options.ConfigName ?? string.Empty) + "\u0001" +
-				(options.AudiencePlayer ?? string.Empty) + "\u0001" +
-				(options.AudienceAI ?? string.Empty) + "\u0001" +
+			string marker = (options.Show ?? string.Empty) + "\u0001" +
+				(options.ConfigSlotGroup ?? string.Empty) + "\u0001" +
+				(options.Slots != null ? options.Slots.Count.ToString() : "0") + "\u0001" +
 				(options.AudienceTeammate ?? string.Empty);
 			if (!seen.Add(marker)) return;
 
@@ -176,7 +141,13 @@ namespace AnimeshitEquipManager.Localization
 		{
 			string rawCulture;
 			string memberName;
-			string code = DetectLanguage(out rawCulture, out memberName);
+			string gameCode = DetectLanguage(out rawCulture, out memberName);
+
+			_gameCode = gameCode;
+			_gameKnown = rawCulture != null;
+
+			// A manual choice from the settings page wins over the game language.
+			string code = _preferred ?? gameCode;
 
 			if (code == _languageCode && _options != null) return;
 
@@ -190,7 +161,8 @@ namespace AnimeshitEquipManager.Localization
 				{
 					log.LogInfo("[L10n] raw culture = '" + rawCulture + "'" +
 						(memberName == null ? "" : " via " + memberName) +
-						" -> '" + code + "'");
+						" -> '" + gameCode + "'" +
+						(_preferred != null ? " (override: " + _preferred + ")" : ""));
 				}
 				log.LogInfo("[L10n] language=" + code);
 			}
@@ -205,6 +177,103 @@ namespace AnimeshitEquipManager.Localization
 						"[L10n] LanguageChanged handler failed: " + ex.Message);
 				}
 			}
+		}
+
+		// ---------------- JSON parsing (self-contained, no Newtonsoft) ----------------
+
+		/// <summary>
+		/// Parses a language bundle with the built-in MiniJson reader. Newtonsoft.Json ships as
+		/// an IL2CPP interop assembly here and its generic DeserializeObject&lt;T&gt; throws on
+		/// plugin-defined types, so the bundle is mapped field by field instead.
+		/// </summary>
+		private static LanguageOptions ParseLanguageOptions(string json)
+		{
+			Dictionary<string, object> root = MiniJson.ParseObject(json);
+			if (root == null) return null;
+
+			var options = new LanguageOptions();
+			options.Show = GetString(root, "Show");
+			options.Hide = GetString(root, "Hide");
+			options.Appearance = GetString(root, "Appearance");
+			options.AudiencePlayer = GetString(root, "AudiencePlayer");
+			options.AudienceAI = GetString(root, "AudienceAI");
+			options.AudienceTeammate = GetString(root, "AudienceTeammate");
+			options.ConfigSlotGroup = GetString(root, "ConfigSlotGroup");
+			options.Slots = GetStringMap(root, "Slots");
+			options.MenuAppearance = GetString(root, "MenuAppearance");
+			options.ShowFormat = GetString(root, "ShowFormat");
+			options.HideFormat = GetString(root, "HideFormat");
+			options.GroupGeneral = GetString(root, "GroupGeneral");
+			options.GroupDiagnostics = GetString(root, "GroupDiagnostics");
+			options.LabelLanguage = GetString(root, "LabelLanguage");
+			options.DescLanguage = GetString(root, "DescLanguage");
+			options.LabelEnabled = GetString(root, "LabelEnabled");
+			options.DescEnabled = GetString(root, "DescEnabled");
+			options.LabelVerbose = GetString(root, "LabelVerbose");
+			options.DescVerbose = GetString(root, "DescVerbose");
+			options.LabelSafetyNet = GetString(root, "LabelSafetyNet");
+			options.DescSafetyNet = GetString(root, "DescSafetyNet");
+			options.SlotDescriptionFormat = GetString(root, "SlotDescriptionFormat");
+			return options;
+		}
+
+		private static string GetString(Dictionary<string, object> map, string key)
+		{
+			object value;
+			if (map == null || !map.TryGetValue(key, out value)) return null;
+			return value as string;
+		}
+
+		private static Dictionary<string, string> GetStringMap(
+			Dictionary<string, object> map, string key)
+		{
+			object value;
+			if (map == null || !map.TryGetValue(key, out value)) return null;
+			var nested = value as Dictionary<string, object>;
+			if (nested == null) return null;
+
+			var result = new Dictionary<string, string>(StringComparer.Ordinal);
+			foreach (KeyValuePair<string, object> pair in nested)
+			{
+				string text = pair.Value as string;
+				if (text != null) result[pair.Key] = text;
+			}
+			return result;
+		}
+
+		// ---------------- Text helpers ----------------
+
+		/// <summary>Trimmed localized text with an English fallback when the key is empty.</summary>
+		internal static string Text(string value, string fallback)
+		{
+			if (string.IsNullOrEmpty(value)) return fallback;
+			string trimmed = value.Trim();
+			return trimmed.Length == 0 ? fallback : trimmed;
+		}
+
+		/// <summary>Replaces the {0} placeholder without pulling in the formatting runtime.</summary>
+		internal static string Format(string template, string arg)
+		{
+			if (template == null) return arg ?? string.Empty;
+			return template.Replace("{0}", arg ?? string.Empty);
+		}
+
+		/// <summary>Localized slot display name (trimmed) with the English name as fallback.</summary>
+		internal static string SlotLabel(EquipmentSlot slot, string englishFallback)
+		{
+			return Text(SlotName(slot), englishFallback);
+		}
+
+		/// <summary>Level-2 toggle label: hidden state decides between "Show" and "Hide".</summary>
+		internal static string ToggleLabel(bool hidden, Audience audience)
+		{
+			var o = Current;
+			string audienceName = Text(AudienceName(audience), audience.ToString());
+			if (hidden)
+			{
+				return Format(Text(o.ShowFormat, "Show {0} Appearance"), audienceName);
+			}
+			return Format(Text(o.HideFormat, "Hide {0} Appearance"), audienceName);
 		}
 
 		// ---------------- Loader ----------------
@@ -224,7 +293,7 @@ namespace AnimeshitEquipManager.Localization
 				try
 				{
 					string json = File.ReadAllText(path);
-					loaded = JsonConvert.DeserializeObject<LanguageOptions>(json);
+					loaded = ParseLanguageOptions(json);
 					EquipManagerPlugin.Log?.LogInfo("[L10n] loaded " + path);
 				}
 				catch (Exception ex)
@@ -261,9 +330,21 @@ namespace AnimeshitEquipManager.Localization
 				AudienceTeammate = user.AudienceTeammate ?? fallback.AudienceTeammate,
 				Slots = MergeSlots(fallback.Slots, user.Slots),
 				ConfigSlotGroup = user.ConfigSlotGroup ?? fallback.ConfigSlotGroup,
-				ConfigName = user.ConfigName ?? fallback.ConfigName,
-				ConfigEnableSub1 = user.ConfigEnableSub1 ?? fallback.ConfigEnableSub1,
-				ConfigEnableAIDesc = user.ConfigEnableAIDesc ?? fallback.ConfigEnableAIDesc,
+				MenuAppearance = user.MenuAppearance ?? fallback.MenuAppearance,
+				ShowFormat = user.ShowFormat ?? fallback.ShowFormat,
+				HideFormat = user.HideFormat ?? fallback.HideFormat,
+
+				GroupGeneral = user.GroupGeneral ?? fallback.GroupGeneral,
+				GroupDiagnostics = user.GroupDiagnostics ?? fallback.GroupDiagnostics,
+				LabelLanguage = user.LabelLanguage ?? fallback.LabelLanguage,
+				DescLanguage = user.DescLanguage ?? fallback.DescLanguage,
+				LabelEnabled = user.LabelEnabled ?? fallback.LabelEnabled,
+				DescEnabled = user.DescEnabled ?? fallback.DescEnabled,
+				LabelVerbose = user.LabelVerbose ?? fallback.LabelVerbose,
+				DescVerbose = user.DescVerbose ?? fallback.DescVerbose,
+				LabelSafetyNet = user.LabelSafetyNet ?? fallback.LabelSafetyNet,
+				DescSafetyNet = user.DescSafetyNet ?? fallback.DescSafetyNet,
+				SlotDescriptionFormat = user.SlotDescriptionFormat ?? fallback.SlotDescriptionFormat,
 			};
 		}
 

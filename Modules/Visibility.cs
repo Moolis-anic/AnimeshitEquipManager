@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -8,6 +7,7 @@ using BepInEx.Logging;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.Visual;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using AnimeshitEquipManager.Localization;
 
@@ -112,7 +112,8 @@ namespace AnimeshitEquipManager.Modules
 			renderer.forceRenderingOff = true;
 		}
 
-		private static void HideRenderers(Renderer[] renderers, Dictionary<Renderer, bool> states)
+		private static void HideRenderers(
+			Il2CppArrayBase<Renderer> renderers, Dictionary<Renderer, bool> states)
 		{
 			if (renderers == null) return;
 
@@ -160,10 +161,12 @@ namespace AnimeshitEquipManager.Modules
 		{
 			HideRenderers(view.Renderers, states);
 
-			if (view.Dresses != null)
+			Il2CppReferenceArray<Dress> dresses = view.Dresses;
+			if (dresses != null)
 			{
-				foreach (Dress dress in view.Dresses)
+				for (int i = 0; i < dresses.Length; i++)
 				{
+					Dress dress = dresses[i];
 					if (dress != null) HideRenderers(dress.Renderers, states);
 				}
 			}
@@ -218,6 +221,8 @@ namespace AnimeshitEquipManager.Modules
 
 		/// <summary>
 		/// The flag a single audience owns. A set flag means the model is hidden for it.
+		/// Teammate still has a flag so stored config values keep parsing, but nothing resolves
+		/// to Teammate this version.
 		/// </summary>
 		private static AudienceMask BitOf(Audience audience)
 		{
@@ -228,6 +233,12 @@ namespace AnimeshitEquipManager.Modules
 				case Audience.Teammate: return AudienceMask.Teammate;
 				default: return 0;
 			}
+		}
+
+		/// <summary>Audiences that take effect this version; Teammate is stored but inert.</summary>
+		private static AudienceMask ActiveMask(AudienceMask mask)
+		{
+			return mask & (AudienceMask.Player | AudienceMask.AI);
 		}
 
 		internal static AudienceMask HiddenMask(EquipmentSlot slot)
@@ -248,6 +259,10 @@ namespace AnimeshitEquipManager.Modules
 		internal static void Toggle(Audience audience, EquipmentSlot slot)
 		{
 			if (!Active || !Slots.Contains(slot)) return;
+
+			// Teammate management is suspended this version: the stored bit is preserved but
+			// nothing toggles it at runtime.
+			if (audience != Audience.Player && audience != Audience.AI) return;
 
 			AudienceMask bit = BitOf(audience);
 			if (bit == 0) return;
@@ -271,9 +286,10 @@ namespace AnimeshitEquipManager.Modules
 		/// <summary>
 		/// Bind the slot visibility settings: one localized category with a single multi-select
 		/// entry per slot. Every entry is a [Flags] mask, so the ConfigurationManager draws one
-		/// checkbox per audience and the Teammate checkbox is always available, whether
-		/// PitFireTeam is installed or not. Values are migrated from the legacy flat section or
-		/// from any previously shipped layout and language, and every slot defaults to hidden.
+		/// checkbox per audience. The Teammate flag is kept in the mask so values stored by an
+		/// earlier version survive, but nothing resolves to Teammate this version: the bit is
+		/// stored and ignored. Values are migrated from the legacy flat section or from any
+		/// previously shipped layout and language, and every slot defaults to hidden.
 		/// </summary>
 		internal static void Bind(ConfigFile config)
 		{
@@ -282,16 +298,13 @@ namespace AnimeshitEquipManager.Modules
 
 			// Safety net for the captured renderers of hidden views. The interval list doubles
 			// as an off switch: 0 disables the net entirely.
-			SafetyNetIntervalMs = config.Bind(
+			ConfigEntry<int> safetyNet = config.Bind(
 				"Diagnostics",
 				"SafetyNetIntervalMs",
 				10000,
-				new ConfigDescription(
-					"Interval in milliseconds of the hidden-renderer safety net: re-forcing the " +
-					"already captured renderers of hidden views without any resolution or " +
-					"hierarchy walk, covering re-enables that happen outside the model " +
-					"lifecycle events (LOD swaps, animation control). 0 disables it.",
-					new AcceptableValueList<int>(2000, 5000, 10000, 0))).Value;
+				BuildSafetyNetDescription());
+			_safetyNetEntry = safetyNet;
+			SafetyNetIntervalMs = safetyNet.Value;
 
 			foreach (SlotSetting previous in SlotSettings)
 			{
@@ -400,8 +413,12 @@ namespace AnimeshitEquipManager.Modules
 		}
 
 		/// <summary>
-		/// Rebind the slot entries under the names of the current language, keeping values.
-		/// Called when the detected game language changes.
+		/// Refresh the localized display tags (display name, category, description) of every
+		/// slot entry and the safety net entry after the language changed. The config definitions
+		/// themselves never change: section and keys are stable ASCII identifiers, so the config
+		/// file layout is independent of the language and settings-page caches keep valid keys.
+		/// ConfigEntryBase.Description is immutable, so each entry is rebound in place with the
+		/// same definition and value.
 		/// </summary>
 		internal static void RebindForLanguage()
 		{
@@ -409,32 +426,34 @@ namespace AnimeshitEquipManager.Modules
 
 			try
 			{
-				string section = SectionForConfig();
 				var rebound = new List<SlotSetting>();
-
 				foreach (SlotSetting setting in SlotSettings)
 				{
-					string key = KeyFor(setting.Slot);
-					ConfigDefinition current = setting.Entry.Definition;
-
-					if (section == current.Section && key == current.Key)
-					{
-						rebound.Add(setting);
-						continue;
-					}
-
+					ConfigDefinition definition = setting.Entry.Definition;
 					AudienceMask value = setting.Entry.Value;
 					setting.Entry.SettingChanged -= OnSlotSettingChanged;
-					_config.Remove(current);
+					_config.Remove(definition);
 
 					ConfigEntry<AudienceMask> entry = _config.Bind(
-						section, key, value, BuildDescription(setting.Slot));
+						definition.Section, definition.Key, value, BuildDescription(setting.Slot));
 					entry.SettingChanged += OnSlotSettingChanged;
 					rebound.Add(new SlotSetting(setting.Slot, entry));
 				}
 
 				SlotSettings.Clear();
 				SlotSettings.AddRange(rebound);
+
+				if (_safetyNetEntry != null)
+				{
+					ConfigDefinition definition = _safetyNetEntry.Definition;
+					int value = _safetyNetEntry.Value;
+					_config.Remove(definition);
+					ConfigEntry<int> entry = _config.Bind(
+						definition.Section, definition.Key, value, BuildSafetyNetDescription());
+					_safetyNetEntry = entry;
+					SafetyNetIntervalMs = entry.Value;
+				}
+
 				_config.Save();
 			}
 			catch (Exception ex)
@@ -445,13 +464,13 @@ namespace AnimeshitEquipManager.Modules
 
 		private static void BindSlots()
 		{
-			string section = SectionForConfig();
+			string section = SlotConfigSection;
 
 			for (int i = 0; i < ConfigSlots.Length; i++)
 			{
 				EquipmentSlot slot = ConfigSlots[i].Key;
 				string englishName = ConfigSlots[i].Value;
-				string key = KeyFor(slot);
+				string key = englishName;
 
 				AudienceMask value = ResolveValue(section, key, slot, englishName);
 
@@ -469,16 +488,38 @@ namespace AnimeshitEquipManager.Modules
 
 		private static ConfigDescription BuildDescription(EquipmentSlot slot)
 		{
-			string description =
-				"Audiences the " + EnglishSlotName(slot) + " model is hidden from. " +
-				"Tick an audience to hide the model for it; tick all three to hide it everywhere. " +
-				"Default value: Player, AI, Teammate (hidden for everyone). " +
-				"Allowed values: none, or any combination of Player / AI / Teammate.";
+			var o = L10n.Current;
+			string slotName = L10n.SlotLabel(slot, EnglishSlotName(slot));
+			string group = SlotGroupLabel();
+			string description = L10n.Format(
+				L10n.Text(o.SlotDescriptionFormat,
+					"Audiences the {0} model is hidden from. Tick an audience to hide the model " +
+					"for it; tick both to hide it everywhere. Default value: Player, AI (hidden " +
+					"for everyone). Teammate is kept from earlier versions but has no effect in " +
+					"this version."),
+				slotName);
 
 			return new ConfigDescription(
 				description,
 				null,
-				new object[] { new { Order = OrderOf(slot), Advanced = false } });
+				ConfigTags.Build(slotName, group, description, OrderOf(slot), false));
+		}
+
+		private static ConfigDescription BuildSafetyNetDescription()
+		{
+			var o = L10n.Current;
+			string group = L10n.Text(o.GroupDiagnostics, "Diagnostics");
+			string label = L10n.Text(o.LabelSafetyNet, "Safety net interval (ms)");
+			string description = L10n.Text(o.DescSafetyNet,
+				"Interval in milliseconds of the hidden-renderer safety net: re-forcing the " +
+				"already captured renderers of hidden views without any resolution or " +
+				"hierarchy walk, covering re-enables that happen outside the model " +
+				"lifecycle events (LOD swaps, animation control). 0 disables it.");
+
+			return new ConfigDescription(
+				description,
+				new AcceptableValueList<int>(2000, 5000, 10000, 0),
+				ConfigTags.Build(label, group, description, 0, false));
 		}
 
 		/// <summary>
@@ -587,9 +628,16 @@ namespace AnimeshitEquipManager.Modules
 			return _fileValues != null && _fileValues.TryGetValue(section + "\n" + key, out value);
 		}
 
+		/// <summary>Stable ASCII section/key names of the slot entries (language independent).</summary>
 		private static string SectionForConfig()
 		{
-			return SlotGroupNameOf(L10n.Current);
+			return SlotConfigSection;
+		}
+
+		/// <summary>Localized category label shown on the settings page.</summary>
+		internal static string SlotGroupLabel()
+		{
+			return L10n.Text(L10n.Current.ConfigSlotGroup, SlotConfigSection);
 		}
 
 		private static string SlotGroupNameOf(LanguageOptions options)
@@ -599,11 +647,6 @@ namespace AnimeshitEquipManager.Modules
 				return options.ConfigSlotGroup.Trim();
 			}
 			return "Equipment Slot";
-		}
-
-		private static string KeyFor(EquipmentSlot slot)
-		{
-			return SlotNameOf(L10n.Current, ((int)slot).ToString(), EnglishSlotName(slot));
 		}
 
 		private static string AudienceNameOf(LanguageOptions options, Audience audience)
@@ -635,7 +678,7 @@ namespace AnimeshitEquipManager.Modules
 			return englishFallback;
 		}
 
-		private static string EnglishSlotName(EquipmentSlot slot)
+		internal static string EnglishSlotName(EquipmentSlot slot)
 		{
 			for (int i = 0; i < ConfigSlots.Length; i++)
 			{
@@ -765,7 +808,7 @@ namespace AnimeshitEquipManager.Modules
 					BindingFlags.NonPublic | BindingFlags.Instance);
 				if (property == null) return false;
 
-				var dict = property.GetValue(config) as IDictionary;
+				var dict = property.GetValue(config) as System.Collections.IDictionary;
 				if (dict == null || dict.Count == 0) return false;
 
 				dict.Clear();
@@ -779,17 +822,19 @@ namespace AnimeshitEquipManager.Modules
 			EquipManagerPlugin.Log?.LogInfo("[Config] file: " +
 				(_config != null ? _config.ConfigFilePath : "(none)") +
 				", section=" + SectionForConfig() +
+				", label=" + SlotGroupLabel() +
 				", entries=" + SlotSettings.Count);
 		}
 
 		private static string DescribeMask(AudienceMask mask)
 		{
-			if (mask == 0) return "visible for everyone";
+			AudienceMask active = ActiveMask(mask);
+			if (active == 0) return "visible for everyone";
 
-			var parts = new List<string>(3);
-			foreach (Audience audience in AllAudiences)
+			var parts = new List<string>(2);
+			foreach (Audience audience in ActiveAudiences)
 			{
-				if ((mask & BitOf(audience)) != 0) parts.Add(audience.ToString());
+				if ((active & BitOf(audience)) != 0) parts.Add(audience.ToString());
 			}
 			return "hidden for " + string.Join("/", parts.ToArray());
 		}
@@ -815,7 +860,17 @@ namespace AnimeshitEquipManager.Modules
 			}
 			if (setting == null) return;
 
+			AudienceMask previous = HiddenMask(setting.Slot);
 			ApplySetting(setting.Slot, entry.Value);
+
+			// A change of the stored Teammate bit alone has no runtime effect this version:
+			// the value is kept, but nothing is refreshed and nothing is logged.
+			if (ActiveMask(previous) == ActiveMask(entry.Value))
+			{
+				// Persist the value (the config entry does that itself) and stop here.
+				return;
+			}
+
 			RefreshAll();
 			LogState(setting.Slot, entry.Value);
 		}
@@ -841,10 +896,9 @@ namespace AnimeshitEquipManager.Modules
 		}
 
 		/// <summary>
-		/// Re-resolve every tracked view. Called only by events: a configuration toggle, a
-		/// player or teammate profile registration, a follower recruitment, the profile source
-		/// discovery. Marks all views dirty first, because a clean view would otherwise return
-		/// its cached audience.
+		/// Re-resolve every tracked view. Called only by events: a configuration toggle, the
+		/// player registration, the master switch. Marks all views dirty first, because a clean
+		/// view would otherwise return its cached audience.
 		/// </summary>
 		internal static void RefreshAll()
 		{
@@ -893,42 +947,12 @@ namespace AnimeshitEquipManager.Modules
 			Owners.Reset();
 		}
 
-		/// <summary>
-		/// Removes the items of every slot that is hidden for the audience from a clone of the
-		/// equipment. Used for avatar icon requests: the removed items change the icon hash, so a
-		/// fresh icon is rendered without the hidden gear and the untouched cache entry of the
-		/// visible gear is reused again once the gear is shown again.
-		/// Returns the number of removed items.
-		/// </summary>
-		internal static int StripHiddenSlots(Audience audience, InventoryEquipment equipment)
-		{
-			if (equipment == null || BitOf(audience) == 0) return 0;
-
-			int removed = 0;
-			for (int i = 0; i < ConfigSlots.Length; i++)
-			{
-				EquipmentSlot slot = ConfigSlots[i].Key;
-				if (!IsHidden(audience, slot)) continue;
-
-				try
-				{
-					Slot slotItem = equipment.GetSlot(slot);
-					if (slotItem == null || slotItem.ContainedItem == null) continue;
-					slotItem.RemoveItemWithoutRestrictions();
-					removed++;
-				}
-				catch { }
-			}
-			return removed;
-		}
-
 		/// <summary>Slot -> audiences the model is hidden from. Mirrors the bound entries.</summary>
 		private static readonly Dictionary<EquipmentSlot, AudienceMask> Hidden =
 			new Dictionary<EquipmentSlot, AudienceMask>();
 
-		/// <summary>Default of a slot without a stored value: hidden for every audience.</summary>
-		private const AudienceMask DefaultMask =
-			AudienceMask.Player | AudienceMask.AI | AudienceMask.Teammate;
+		/// <summary>Default of a slot without a stored value: hidden for every active audience.</summary>
+		private const AudienceMask DefaultMask = AudienceMask.Player | AudienceMask.AI;
 
 		internal static readonly HashSet<EquipmentSlot> Slots = new HashSet<EquipmentSlot>
 		{
@@ -962,9 +986,19 @@ private static readonly List<PlayerBody.SlotView> _settled = new List<PlayerBody
 
 		private const string LegacySection = "Slot Visibility";
 
+		/// <summary>Canonical config section of the slot entries; never renamed by language.</summary>
+		private const string SlotConfigSection = "Equipment Slot";
+
+		/// <summary>Every audience a stored mask may carry; Teammate is kept for migration only.</summary>
 		private static readonly Audience[] AllAudiences =
 		{
 			Audience.Player, Audience.AI, Audience.Teammate
+		};
+
+		/// <summary>Audiences that take effect this version.</summary>
+		private static readonly Audience[] ActiveAudiences =
+		{
+			Audience.Player, Audience.AI
 		};
 
 		// English display names used in descriptions and as a stable fallback. The actual
@@ -984,6 +1018,7 @@ private static readonly List<PlayerBody.SlotView> _settled = new List<PlayerBody
 		private static readonly List<SlotSetting> SlotSettings = new List<SlotSetting>();
 
 		private static ConfigFile _config;
+		private static ConfigEntry<int> _safetyNetEntry;
 		private static Dictionary<string, string> _fileValues;
 		private static bool _settingFromCode;
 		private static bool _warnedConfig;

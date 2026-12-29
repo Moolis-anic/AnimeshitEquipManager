@@ -16,7 +16,18 @@
     "14": " Armband"
   },
   "ConfigSlotGroup": "Equipment Slot",
-  "ConfigName": "AI Module & Voice",
-  "ConfigEnableSub1": "Animeshit",
-  "ConfigEnableAIDesc": "On: AI bots use the Animeshit anime model and voice. Off: keep the server-generated model and voice. The setting is saved and applies to bots generated afterwards; already-spawned AI will not transform immediately. Enter the next raid for a full apply."
+  "MenuAppearance": "Appearance",
+  "ShowFormat": "Show {0} Appearance",
+  "HideFormat": "Hide {0} Appearance",
+  "GroupGeneral": "General",
+  "GroupDiagnostics": "Diagnostics",
+  "LabelLanguage": "Language",
+  "DescLanguage": "Display language of the plugin UI and this settings page. EN = English, ZH = Simplified Chinese. On first run the default follows the game language; picking a value here overrides the game language from then on.",
+  "LabelEnabled": "Enabled",
+  "DescEnabled": "Master switch of the equipment display features: slot hiding and the right-click toggles. Turning it off restores every hidden model immediately and turning it back on re-applies the current configuration. This does not affect the AI appearance (botskin) module.",
+  "LabelVerbose": "Verbose logging",
+  "DescVerbose": "Print one bounded line per equipment audience resolution and per tracked slot model. Enable only while tracing a classification problem; the startup line and registration lines are always printed.",
+  "LabelSafetyNet": "Safety net interval (ms)",
+  "DescSafetyNet": "Interval in milliseconds of the hidden-renderer safety net: re-forcing the already captured renderers of hidden views without any resolution or hierarchy walk, covering re-enables that happen outside the model lifecycle events (LOD swaps, animation control). 0 disables it.",
+  "SlotDescriptionFormat": "Audiences the {0} model is hidden from. Tick an audience to hide the model for it; tick both to hide it everywhere. Default value: Player, AI (hidden for everyone). Teammate is kept from earlier versions but has no effect in this version."
 }

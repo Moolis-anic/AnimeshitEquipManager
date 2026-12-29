@@ -15,8 +15,19 @@
     "12": "耳机",
     "14": "臂章"
   },
-  "ConfigSlotGroup": "装备插槽",
-  "ConfigName": "AI 服装和语音",
-  "ConfigEnableSub1": "AnimeShit",
-  "ConfigEnableAIDesc": "开启：AI Bot 使用二次元角色模型和语音。关闭：保留服务端原本生成的模型和语音。设置会保存，并在之后生成 Bot 时生效；已在场的 AI 不会立即变身。完整应用建议进入下一局。"
+  "ConfigSlotGroup": "装备",
+  "MenuAppearance": "外观",
+  "ShowFormat": "显示{0}外观",
+  "HideFormat": "隐藏{0}外观",
+  "GroupGeneral": "常规",
+  "GroupDiagnostics": "诊断",
+  "LabelLanguage": "语言",
+  "DescLanguage": "插件界面与设置页面的显示语言。EN = English，ZH = 简体中文。首次运行时默认跟随游戏语言，在此选择后将固定使用所选语言。",
+  "LabelEnabled": "启用装备管理",
+  "DescEnabled": "装备显示功能的总开关：槽位隐藏与右键菜单切换。关闭后立即恢复所有被隐藏的模型，重新开启后立即按当前配置重新应用。不影响 AI 外观（botskin）模块。",
+  "LabelVerbose": "详细日志",
+  "DescVerbose": "为每个装备受众解析结果与每个槽位模型输出一行有界诊断日志。仅在排查分类问题时启用；启动行与注册行始终输出。",
+  "LabelSafetyNet": "安全网间隔（毫秒）",
+  "DescSafetyNet": "隐藏渲染器安全网的间隔（毫秒）：只对已捕获的隐藏视图渲染器重新强制隐藏，不做解析与层级遍历，覆盖模型生命周期事件之外的重新启用（LOD 切换、动画控制）。0 表示禁用。",
+  "SlotDescriptionFormat": "隐藏 {0} 模型时针对的受众。勾选某个受众即对其隐藏该模型；两个都勾选则对所有人生效。默认值：Player、AI（对所有人隐藏）。Teammate 为旧版本保留项，本版本无效。"
 }
