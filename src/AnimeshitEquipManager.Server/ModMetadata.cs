@@ -14,9 +14,9 @@ namespace AnimeshitEquipManager.Server
 	{
 		public string ModGuid { get; init; } = "com.animeshit.equipmanager.server";
 		public string Name { get; init; } = "Animeshit Equip Manager Server";
-		public string Author { get; init; } = "animeshit";
+		public string Author { get; init; } = "Mitarkov";
 		public List<string> Contributors { get; init; } = new List<string>();
-		public Version Version { get; init; } = new Version("2.0.3-alpha", false);
+		public Version Version { get; init; } = new Version(BuildInfo.Version, false);
 		public Range SptVersion { get; init; } = new Range("~5.0.0", false);
 		public bool HasPrepatcher { get; init; } = false;
 		public List<string> Incompatibilities { get; init; } = new List<string>();

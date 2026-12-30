@@ -8,9 +8,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>AnimeshitEquipManager</AssemblyName>
     <RootNamespace>AnimeshitEquipManager</RootNamespace>
-    <Version>2.0.3-alpha</Version>
-    <!-- Properties/AssemblyInfo.cs carries the assembly attributes; keep it as the single source. -->
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>

@@ -1,0 +1,21 @@
+<Project>
+
+  <!-- Generates a tiny BuildInfo class from the shared $(Version) so BepInPlugin and the
+       server mod metadata never hardcode a version string. -->
+  <PropertyGroup>
+    <_BuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</_BuildInfoFile>
+  </PropertyGroup>
+
+  <Target Name="GenerateBuildInfo" BeforeTargets="BeforeCompile;CoreCompile">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(_BuildInfoFile)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true"
+                      Lines="namespace $(RootNamespace)%3B internal static class BuildInfo { internal const string Version = &quot;$(Version)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(_BuildInfoFile)" />
+      <FileWrites Include="$(_BuildInfoFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
