@@ -14,9 +14,7 @@
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <GameDir>F:\Games\EscapeFromTarkov</GameDir>
     <PluginDir>$(GameDir)\BepInEx\plugins\AnimeshitEquipManager</PluginDir>
-    <DistDir>$(GameDir)\workbuddy\AnimeshitEquipManager\dist</DistDir>
   </PropertyGroup>
 
   <ItemGroup>
