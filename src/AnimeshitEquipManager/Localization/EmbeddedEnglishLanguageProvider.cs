@@ -19,10 +19,6 @@ namespace AnimeshitEquipManager.Localization
 		{
 			return new LanguageOptions
 			{
-				Show = "Show",
-				Hide = "Hide",
-				Appearance = " Appearance",
-
 				AudiencePlayer = "Player",
 				AudienceAI = "AI",
 				AudienceTeammate = "Teammate",
@@ -52,12 +48,11 @@ namespace AnimeshitEquipManager.Localization
 					"Display language of the plugin UI and this settings page. EN = English, " +
 					"ZH = Simplified Chinese. On first run the default follows the game " +
 					"language; picking a value here overrides the game language from then on.",
-				LabelEnabled = "Enabled",
+				LabelEnabled = "Enable gear manager",
 				DescEnabled =
 					"Master switch of the equipment display features: slot hiding and the " +
-					"right-click toggles. Turning it off restores every hidden model immediately " +
-					"and turning it back on re-applies the current configuration. This does not " +
-					"affect the AI appearance (botskin) module.",
+					"right-click toggles. Turning it off restores every hidden model immediately; " +
+					"turning it back on re-applies the current configuration.",
 				LabelVerbose = "Verbose logging",
 				DescVerbose =
 					"Print one bounded line per equipment audience resolution and per tracked " +
@@ -72,7 +67,7 @@ namespace AnimeshitEquipManager.Localization
 				SlotDescriptionFormat =
 					"Audiences the {0} model is hidden from. Tick an audience to hide the model " +
 					"for it; tick both to hide it everywhere. Default value: Player, AI (hidden " +
-					"for everyone). Teammate is kept from earlier versions but has no effect in " +
+					"for everyone). Teammate is reserved for a later update and has no effect in " +
 					"this version.",
 
 				GroupBotAppearance = "Bot Appearance",

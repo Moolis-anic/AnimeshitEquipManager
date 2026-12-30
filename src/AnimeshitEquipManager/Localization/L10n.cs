@@ -124,7 +124,7 @@ namespace AnimeshitEquipManager.Localization
 		{
 			if (options == null) return;
 
-			string marker = (options.Show ?? string.Empty) + "\u0001" +
+			string marker = (options.MenuAppearance ?? string.Empty) + "\u0001" +
 				(options.ConfigSlotGroup ?? string.Empty) + "\u0001" +
 				(options.Slots != null ? options.Slots.Count.ToString() : "0") + "\u0001" +
 				(options.AudienceTeammate ?? string.Empty);
@@ -192,9 +192,6 @@ namespace AnimeshitEquipManager.Localization
 			if (root == null) return null;
 
 			var options = new LanguageOptions();
-			options.Show = GetString(root, "Show");
-			options.Hide = GetString(root, "Hide");
-			options.Appearance = GetString(root, "Appearance");
 			options.AudiencePlayer = GetString(root, "AudiencePlayer");
 			options.AudienceAI = GetString(root, "AudienceAI");
 			options.AudienceTeammate = GetString(root, "AudienceTeammate");
@@ -327,9 +324,6 @@ namespace AnimeshitEquipManager.Localization
 
 			return new LanguageOptions
 			{
-				Show = user.Show ?? fallback.Show,
-				Hide = user.Hide ?? fallback.Hide,
-				Appearance = user.Appearance ?? fallback.Appearance,
 				AudiencePlayer = user.AudiencePlayer ?? fallback.AudiencePlayer,
 				AudienceAI = user.AudienceAI ?? fallback.AudienceAI,
 				AudienceTeammate = user.AudienceTeammate ?? fallback.AudienceTeammate,

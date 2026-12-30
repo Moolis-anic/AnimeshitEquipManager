@@ -9,12 +9,6 @@ namespace AnimeshitEquipManager
 	/// </summary>
 	public class LanguageOptions
 	{
-		// Legacy concatenation fields: kept so older language files still parse and a stored
-		// migration marker stays unique per language.
-		public string Show { get; set; }
-		public string Hide { get; set; }
-		public string Appearance { get; set; }
-
 		public string AudiencePlayer { get; set; }
 		public string AudienceAI { get; set; }
 		public string AudienceTeammate { get; set; }

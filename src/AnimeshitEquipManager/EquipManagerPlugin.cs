@@ -25,8 +25,8 @@ namespace AnimeshitEquipManager
 
 		/// <summary>
 		/// Master switch of the equipment display features (hiding and the context menu). The
-		/// AI appearance (botskin) area is a separate module with its own switch and is not
-		/// affected by this one.
+		/// Bot Appearance area is a separate module with its own switch and is not affected
+		/// by this one.
 		/// </summary>
 		internal static bool GearManagerEnabled = true;
 
@@ -294,9 +294,8 @@ namespace AnimeshitEquipManager
 			string label = L10n.Text(o.LabelEnabled, "Enabled");
 			string desc = L10n.Text(o.DescEnabled,
 				"Master switch of the equipment display features: slot hiding and the " +
-				"right-click toggles. Turning it off restores every hidden model immediately " +
-				"and turning it back on re-applies the current configuration. This does not " +
-				"affect the AI appearance (botskin) module.");
+				"right-click toggles. Turning it off restores every hidden model immediately; " +
+				"turning it back on re-applies the current configuration.");
 
 			return new ConfigDescription(
 				desc, null, ConfigTags.Build(label, group, desc, 1, false));
