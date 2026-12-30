@@ -1,9 +1,15 @@
 ﻿# Animeshit Equip Manager — Server (SPT 5.0)
 
+**Version:** 2.0.3-alpha · **Author:** Mitarkov · **License:** MIT
+
 Server companion of the Animeshit Equip Manager client plugin. Replaces the appearance
 (head + outfit) of AI bots when they are generated, following a per-card preset scheme that
 is edited in the **web control panel** of the SPT server. Presets are read from the
 **GF2 Skin Pack** mod database at startup (head + matching top/bottom pairs).
+
+This project lives in the Animeshit Equip Manager monorepo under
+`src/AnimeshitEquipManager.Server`; build, packaging and branch details are in the repository
+root `README.md`. This file is copied next to the deployed DLL as the server mod's own guide.
 
 ## Requirements
 
