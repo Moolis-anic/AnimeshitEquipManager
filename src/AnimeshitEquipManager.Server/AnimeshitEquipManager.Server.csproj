@@ -1,0 +1,75 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>AnimeshitEquipManager.Server</AssemblyName>
+    <RootNamespace>AnimeshitEquipManager.Server</RootNamespace>
+    <Version>2.0.3-alpha</Version>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- wwwroot is served by the SPT web server straight from the mod folder; no static web
+         assets manifest is needed, the DeployToGame target copies the files explicitly. -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <SptDir>$(GameDir)\SPT_Runtime</SptDir>
+    <ServerDir>$(SptDir)\user\mods\AnimeshitEquipManager.Server</ServerDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ASP.NET Core shared framework: Razor components + MVC controller (SPT web host). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- SPT 5.0 server assemblies; never copied to the output (the server ships them). -->
+    <Reference Include="SPTarkov.Server.Core">
+      <HintPath>$(SptDir)\SPTarkov.Server.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.Common">
+      <HintPath>$(SptDir)\SPTarkov.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.DI">
+      <HintPath>$(SptDir)\SPTarkov.DI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.Reflection">
+      <HintPath>$(SptDir)\SPTarkov.Reflection.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.Server.Web">
+      <HintPath>$(SptDir)\SPTarkov.Server.Web.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SemanticVersioning">
+      <HintPath>$(SptDir)\SemanticVersioning.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="README.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- Stage dist mirror (SPT_Runtime\user\mods\...) and deploy to the live server folder.
+       Live copy is skipped with -p:DeployLive=false when the server is running and locks the DLL. -->
+  <Target Name="DeployToGame" AfterTargets="Build">
+    <ItemGroup>
+      <WebAssets Include="$(MSBuildProjectDirectory)\wwwroot\**\*" />
+    </ItemGroup>
+    <MakeDir Directories="$(ServerDir);$(ServerDir)\wwwroot;$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server;$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)README.md" DestinationFolder="$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(WebAssets)" DestinationFiles="@(WebAssets->'$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ServerDir)" SkipUnchangedFiles="true" Condition="'$(DeployLive)' != 'false'" />
+    <Copy SourceFiles="$(TargetDir)README.md" DestinationFolder="$(ServerDir)" SkipUnchangedFiles="true" Condition="'$(DeployLive)' != 'false'" />
+    <Copy SourceFiles="@(WebAssets)" DestinationFiles="@(WebAssets->'$(ServerDir)\wwwroot\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" Condition="'$(DeployLive)' != 'false'" />
+  </Target>
+
+</Project>

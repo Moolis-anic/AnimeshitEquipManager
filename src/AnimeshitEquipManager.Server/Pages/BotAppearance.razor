@@ -1,0 +1,165 @@
+﻿@page "/animeshitequipmanager"
+@layout BaseMudBlazorLayout
+@attribute [AllowAnonymous]
+
+<HeadContent>
+	<link rel="stylesheet" href="/AnimeshitEquipManager.Server/css/app.css" />
+</HeadContent>
+
+<div class="aem-page">
+	<header class="aem-header">
+		<div class="aem-header-text">
+			<h1 class="aem-title">Bot 外观<span class="aem-title-en">Bot Appearance</span></h1>
+			<p class="aem-sub">
+				Animeshit Equip Manager ·
+				@(_snapshot != null ? _snapshot.Cards.Count : 0) 卡 / @CardRoleCount() 角色 / @_presets.Count 预设 ·
+				@(string.IsNullOrEmpty(_gf2Folder) ? "未找到 GF2 Skin Pack" : "来源 GF2 Skin Pack")
+			</p>
+		</div>
+		<label class="aem-switch">
+			<input type="checkbox" checked="@_enabled" @onchange="OnEnabledChanged" />
+			<span class="aem-switch-track"></span>
+			<span class="aem-switch-label">@(_enabled ? "已启用 Enabled" : "已关闭 Disabled")</span>
+		</label>
+	</header>
+
+	@if (!string.IsNullOrEmpty(_message))
+	{
+		<div class="aem-toast @(_messageIsError ? "aem-toast-error" : "")">@_message</div>
+	}
+
+	@if (_presets.Count == 0)
+	{
+		<div class="aem-empty-note">
+			未检测到可用预设：请安装 GF2 Skin Pack（其 db/CustomClothing 与 db/CustomHeads 提供头模与服装数据），
+			或在 config.json 中用 gf2Path 指定目录。
+		</div>
+	}
+
+	<div class="aem-toolbar">
+		<input class="aem-search" type="search" placeholder="搜索卡片 / 角色 / 预设… Search" value="@_query" @oninput="OnQueryInput" />
+		<div class="aem-filters">
+			@foreach (var filter in Filters)
+			{
+				var key = filter.Key;
+				<button class="aem-chip @(_filter == key ? "aem-chip-active" : "")" @onclick="() => SetFilter(key)">@filter.Value</button>
+			}
+		</div>
+	</div>
+
+	<div class="aem-grid">
+		@foreach (CardView view in VisibleCards())
+		{
+			BotCard card = view.Card;
+			string selection = DraftValue(card.Id);
+			<article class="aem-card @(selection != "vanilla" ? "aem-card-set" : "")">
+				<div class="aem-preview">
+					@if (selection == "random")
+					{
+						<div class="aem-preview-empty">
+							<span class="aem-dice">随机</span>
+							<small>Random · 可选 @RandomPoolForDraft().Count / @_presets.Count</small>
+						</div>
+					}
+					else if (selection == "vanilla")
+					{
+						<div class="aem-preview-empty">
+							<span>原版</span>
+							<small>Vanilla</small>
+						</div>
+					}
+					else
+					{
+						<div class="aem-preview-art">
+							<img class="aem-preview-img" src="@IconUrl(selection, "outfit")" alt="@selection" onerror="this.style.display='none'" />
+						</div>
+						<img class="aem-preview-sub" src="@IconUrl(selection, "bottom")" alt="" onerror="this.style.display='none'" />
+					}
+					<span class="aem-badge aem-badge-@card.Badge">@BadgeText(card.Badge)</span>
+				</div>
+				<div class="aem-card-body">
+					<div class="aem-card-name">
+						@card.NameZh <span class="aem-card-name-en">@card.NameEn</span>
+					</div>
+					<div class="aem-roles">
+						@foreach (string role in card.Roles)
+						{
+							<code class="aem-role">@role</code>
+						}
+					</div>
+				</div>
+				<button class="aem-pick" @onclick="() => OpenPicker(card.Id)">
+					<span class="aem-pick-label">@SelectionLabel(selection)</span>
+					<span class="aem-pick-arrow">▾</span>
+				</button>
+			</article>
+		}
+	</div>
+
+	@if (_unassigned.Count > 0)
+	{
+		<details class="aem-unassigned">
+			<summary>未分配类型 Unassigned (@_unassigned.Count) — 暂不控制，保持原版</summary>
+			<div class="aem-roles">
+				@foreach (string role in _unassigned)
+				{
+					<code class="aem-role">@role</code>
+				}
+			</div>
+		</details>
+	}
+
+	@if (_pickerCardId != null && _snapshot != null)
+	{
+		BotCard pickerCard = _pickerCardId != null ? BotCards.FindById(_pickerCardId) : null;
+		@if (pickerCard != null)
+		{
+			<div class="aem-modal-backdrop" @onclick="ClosePicker">
+				<div class="aem-modal" @onclick:stopPropagation="true">
+					<div class="aem-modal-head">
+						<div class="aem-modal-title">
+							选择预设 · @pickerCard.NameZh <span class="aem-card-name-en">@pickerCard.NameEn</span>
+						</div>
+						<button class="aem-close" @onclick="ClosePicker">✕</button>
+					</div>
+					<div class="aem-preset-grid">
+						<button class="aem-preset-tile @(CurrentPick("vanilla") ? "aem-tile-active" : "")" @onclick='() => Pick("vanilla")'>
+							<div class="aem-tile-art aem-tile-text">原版<br />Vanilla</div>
+							<div class="aem-tile-name">原版 Vanilla</div>
+						</button>
+						<button class="aem-preset-tile @(CurrentPick("random") ? "aem-tile-active" : "")" @onclick='() => Pick("random")'>
+							<div class="aem-tile-art aem-tile-text">随机<br />Random</div>
+							<div class="aem-tile-name">随机 Random</div>
+							<div class="aem-tile-note">可选 @RandomPoolForDraft().Count / @_presets.Count</div>
+						</button>
+						@foreach (BotPreset preset in _presets)
+						{
+							BotCard fixedOn = FixedCardFor(preset.Name, _pickerCardId);
+							<button class="aem-preset-tile @(CurrentPick(preset.Name) ? "aem-tile-active" : "") @(fixedOn != null ? "aem-tile-fixed" : "")" @onclick="() => Pick(preset.Name)">
+								<div class="aem-tile-art">
+									<img src="@IconUrl(preset.Name, "outfit")" alt="" onerror="this.style.display='none'" />
+								</div>
+								<div class="aem-tile-name">@preset.Name</div>
+								@if (fixedOn != null)
+								{
+									<div class="aem-tile-note">已固定：@fixedOn.NameZh</div>
+								}
+							</button>
+						}
+					</div>
+				</div>
+			</div>
+		}
+	}
+
+	@if (_dirtyCount > 0)
+	{
+		<div class="aem-savebar">
+			<span>@_dirtyCount 项未保存 · Unsaved changes</span>
+			<div class="aem-savebar-actions">
+				<button class="aem-btn" @onclick="Discard">放弃 Discard</button>
+				<button class="aem-btn aem-btn-primary" @onclick="Save">保存 Save</button>
+			</div>
+		</div>
+	}
+</div>
