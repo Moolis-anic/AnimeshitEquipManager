@@ -68,6 +68,11 @@
       <HintPath>$(GameDir)\BepInEx\interop\Diz.Binding.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- Referenced by EFT.MongoID constructors (BitStream parameters) at compile time. -->
+    <Reference Include="BitPacking">
+      <HintPath>$(GameDir)\BepInEx\interop\BitPacking.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
@@ -89,12 +94,12 @@
   </ItemGroup>
 
   <Target Name="DeployToGame" AfterTargets="Build">
-    <MakeDir Directories="$(PluginDir);$(DistDir)\BepInEx\plugins\AnimeshitEquipManager\lang" />
+    <MakeDir Directories="$(PluginDir);$(StageRoot)BepInEx\plugins\AnimeshitEquipManager\lang" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(PluginDir)\lang" SkipUnchangedFiles="true" />
-    <!-- Stage a mirror of the game folder layout so dist\ can be zipped as-is. -->
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\BepInEx\plugins\AnimeshitEquipManager" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(DistDir)\BepInEx\plugins\AnimeshitEquipManager\lang" SkipUnchangedFiles="true" />
+    <!-- Stage a mirror of the game folder layout at the repo root for packaging. -->
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageRoot)BepInEx\plugins\AnimeshitEquipManager" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)lang\en.json;$(TargetDir)lang\chs.json" DestinationFolder="$(StageRoot)BepInEx\plugins\AnimeshitEquipManager\lang" SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

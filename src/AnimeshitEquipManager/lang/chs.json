@@ -14,8 +14,10 @@
   },
   "ConfigSlotGroup": "装备",
   "MenuAppearance": "外观",
-  "ShowFormat": "显示{0}外观",
-  "HideFormat": "隐藏{0}外观",
+  "MenuAudiencePlayer": "玩家",
+  "MenuAudienceAI": "敌人",
+  "ShowFormat": "显示{0}{1}",
+  "HideFormat": "隐藏{0}{1}",
   "GroupGeneral": "常规",
   "GroupDiagnostics": "诊断",
   "LabelLanguage": "语言",
@@ -29,7 +31,7 @@
   "SlotDescriptionFormat": "隐藏 {0} 模型时针对的受众。勾选某个受众即对其隐藏该模型；两个都勾选则对所有人生效。默认值：Player、AI（对所有人隐藏）。Teammate 待后续更新，本版无效。",
   "GroupBotAppearance": "Bot外观",
   "LabelBotEnabled": "启用Bot外观",
-  "DescBotEnabled": "AI 机器人外观模块的总开关。开启后由服务端按网页面板的卡片预设替换生成机器人的模型。预设取自 GF2 Skin Pack，分组分配在网页面板中修改。",
+  "DescBotEnabled": "AI 机器人外观模块的总开关。开启后由服务端按网页面板的卡片预设替换生成机器人的模型。预设取自已安装的 GF2 Skin Pack 与 Animeshit 包，分组分配在网页面板中修改。",
   "LabelBotOpenPanel": "打开网页面板热键",
   "DescBotOpenPanel": "按下该键在浏览器中打开 Bot 外观网页面板（默认 F7）。"
 }

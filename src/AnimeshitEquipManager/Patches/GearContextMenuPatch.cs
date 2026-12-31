@@ -62,10 +62,11 @@ namespace AnimeshitEquipManager.Patches
 			// Remember the menu state so the hover/click hooks can open the native submenu.
 			AppearanceSubmenu.RegisterMenu(__instance, equipmentSlot);
 
-			// Single top-level entry labelled with the equipment slot (Backpack / 背包, ...):
-			// hovering or clicking it opens the native second-level menu for that slot.
+			// Single top-level entry labelled "Appearance" / "外观": hovering or clicking it
+			// opens the native second-level menu for this slot, whose entries read
+			// "Show/Hide <audience> <slot>" for the Player and AI audiences.
 			string id = Key(equipmentSlot);
-			string label = L10n.SlotLabel(equipmentSlot, Visibility.EnglishSlotName(equipmentSlot));
+			string label = L10n.MenuAppearanceLabel();
 			EquipmentSlot capturedSlot = equipmentSlot;
 			Action callback = delegate
 			{

@@ -301,7 +301,7 @@ namespace AnimeshitEquipManager.Modules
 			string desc = L10n.Text(o.DescBotEnabled,
 				"Master switch of the AI bot appearance module. When enabled, the server replaces " +
 				"generated bots' models according to the card presets edited in the web panel. " +
-				"Presets come from GF2 Skin Pack.");
+				"Presets come from installed GF2 Skin Pack and Animeshit packs.");
 
 			return new ConfigDescription(desc, null, ConfigTags.Build(label, group, desc, 0, false));
 		}

@@ -201,7 +201,7 @@ namespace AnimeshitEquipManager.Modules
 		{
 			string id = Patches.GearContextMenuPatch.ToggleKey(audience, slot);
 			bool hidden = Visibility.IsHidden(audience, slot);
-			string label = L10n.ToggleLabel(hidden, audience);
+			string label = L10n.ToggleLabel(hidden, audience, slot);
 
 			Audience capturedAudience = audience;
 			EquipmentSlot capturedSlot = slot;
