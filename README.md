@@ -1,6 +1,6 @@
 # Animeshit Equip Manager
 
-**Version:** 2.0.3-beta · **Author:** Mitarkov · **Target:** SPT 5.0.x (verified on 5.0.1)
+**Version:** 2.0.3 · **Author:** Mitarkov · **Target:** SPT 5.0.x (verified on 5.0.1)
 
 SPT mod monorepo containing two tracked projects (released together) plus two optional bundled
 server mods staged from the ignored `bundled/` folder:
@@ -48,7 +48,7 @@ server mods staged from the ignored `bundled/` folder:
 
 All shared settings live in `Directory.Build.props`: `GameDir` defaults to
 `F:\Games\EscapeFromTarkov`, `StageRoot` defaults to the repository root, `Version` is
-`2.0.3-beta` and `Authors`/`Company` are `Mitarkov`.
+`2.0.3` and `Authors`/`Company` are `Mitarkov`.
 
 ```powershell
 dotnet build AnimeshitEquipManager.sln -c Release -p:DeployLive=false
@@ -90,7 +90,7 @@ routes are documented in
 - `main`: frozen final release for SPT 4.1.6 (`v1.4.0`, tag `spt-4.1.6-final`). Protected:
   no direct pushes, force pushes or deletions; changes arrive through pull requests only.
 - `debug`: SPT 5.0 test branch. All active SPT 5.0 development and test builds happen here
-  (current test version: `v2.0.3-beta`).
+  (current test version: `v2.0.3`).
 
 ## License
 
