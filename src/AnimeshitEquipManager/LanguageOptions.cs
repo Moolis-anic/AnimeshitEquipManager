@@ -22,9 +22,12 @@ namespace AnimeshitEquipManager
 		// Right-click menu (two-level).
 		/// <summary>Label of the level-1 entry that opens the appearance submenu.</summary>
 		public string MenuAppearance { get; set; }
-		/// <summary>Level-2 toggle label while the model is currently visible; {0} = audience name.</summary>
+		/// <summary>Audience name shown in the level-2 toggle labels (menu wording, e.g. Enemy).</summary>
+		public string MenuAudiencePlayer { get; set; }
+		public string MenuAudienceAI { get; set; }
+		/// <summary>Level-2 toggle label while the model is currently hidden; {0} = audience name, {1} = slot name.</summary>
 		public string ShowFormat { get; set; }
-		/// <summary>Level-2 toggle label while the model is currently hidden; {0} = audience name.</summary>
+		/// <summary>Level-2 toggle label while the model is currently visible; {0} = audience name, {1} = slot name.</summary>
 		public string HideFormat { get; set; }
 
 		// Settings page labels and descriptions (shown by ConfigurationManager / BetterBepInEx).

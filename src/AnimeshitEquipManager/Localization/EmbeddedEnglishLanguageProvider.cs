@@ -38,8 +38,10 @@ namespace AnimeshitEquipManager.Localization
 				ConfigSlotGroup = "Equipment Slot",
 
 				MenuAppearance = "Appearance",
-				ShowFormat = "Show {0} Appearance",
-				HideFormat = "Hide {0} Appearance",
+				MenuAudiencePlayer = "Player",
+				MenuAudienceAI = "Enemy",
+				ShowFormat = "Show {0} {1}",
+				HideFormat = "Hide {0} {1}",
 
 				GroupGeneral = "General",
 				GroupDiagnostics = "Diagnostics",
@@ -75,7 +77,7 @@ namespace AnimeshitEquipManager.Localization
 				DescBotEnabled =
 					"Master switch of the AI bot appearance module. When enabled, the server " +
 					"replaces generated bots' models according to the card presets edited in the " +
-					"web panel. Presets come from GF2 Skin Pack.",
+					"web panel. Presets come from installed GF2 Skin Pack and Animeshit packs.",
 				LabelBotOpenPanel = "Open web panel hotkey",
 				DescBotOpenPanel =
 					"Press this key to open the Bot Appearance web panel in your browser (default F7).",

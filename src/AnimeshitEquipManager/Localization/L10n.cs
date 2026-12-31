@@ -198,6 +198,8 @@ namespace AnimeshitEquipManager.Localization
 			options.ConfigSlotGroup = GetString(root, "ConfigSlotGroup");
 			options.Slots = GetStringMap(root, "Slots");
 			options.MenuAppearance = GetString(root, "MenuAppearance");
+			options.MenuAudiencePlayer = GetString(root, "MenuAudiencePlayer");
+			options.MenuAudienceAI = GetString(root, "MenuAudienceAI");
 			options.ShowFormat = GetString(root, "ShowFormat");
 			options.HideFormat = GetString(root, "HideFormat");
 			options.GroupGeneral = GetString(root, "GroupGeneral");
@@ -260,22 +262,55 @@ namespace AnimeshitEquipManager.Localization
 			return template.Replace("{0}", arg ?? string.Empty);
 		}
 
+		/// <summary>Replaces the {0} and {1} placeholders without pulling in the formatting runtime.</summary>
+		internal static string Format(string template, string arg0, string arg1)
+		{
+			if (template == null) return (arg0 ?? string.Empty) + (arg1 ?? string.Empty);
+			return template.Replace("{0}", arg0 ?? string.Empty).Replace("{1}", arg1 ?? string.Empty);
+		}
+
 		/// <summary>Localized slot display name (trimmed) with the English name as fallback.</summary>
 		internal static string SlotLabel(EquipmentSlot slot, string englishFallback)
 		{
 			return Text(SlotName(slot), englishFallback);
 		}
 
-		/// <summary>Level-2 toggle label: hidden state decides between "Show" and "Hide".</summary>
-		internal static string ToggleLabel(bool hidden, Audience audience)
+		/// <summary>Level-1 entry label ("Appearance" / "外观").</summary>
+		internal static string MenuAppearanceLabel()
+		{
+			return Text(Current.MenuAppearance, "Appearance");
+		}
+
+		/// <summary>
+		/// Audience name used in the right-click submenu (Player / Enemy). Kept separate from
+		/// <see cref="AudienceName"/> because the latter also feeds the config migration.
+		/// </summary>
+		internal static string MenuAudienceName(Audience audience)
 		{
 			var o = Current;
-			string audienceName = Text(AudienceName(audience), audience.ToString());
+			switch (audience)
+			{
+				case Audience.Player: return Text(o.MenuAudiencePlayer, "Player");
+				case Audience.AI: return Text(o.MenuAudienceAI, "Enemy");
+				case Audience.Teammate: return Text(AudienceName(audience), "Teammate");
+				default: return audience.ToString();
+			}
+		}
+
+		/// <summary>
+		/// Level-2 toggle label: the hidden state decides between "Show" and "Hide", followed by
+		/// the audience and the equipment slot ("Show Player Headwear" / "显示玩家头盔").
+		/// </summary>
+		internal static string ToggleLabel(bool hidden, Audience audience, EquipmentSlot slot)
+		{
+			var o = Current;
+			string audienceName = Text(MenuAudienceName(audience), audience.ToString());
+			string slotName = SlotLabel(slot, slot.ToString());
 			if (hidden)
 			{
-				return Format(Text(o.ShowFormat, "Show {0} Appearance"), audienceName);
+				return Format(Text(o.ShowFormat, "Show {0} {1}"), audienceName, slotName);
 			}
-			return Format(Text(o.HideFormat, "Hide {0} Appearance"), audienceName);
+			return Format(Text(o.HideFormat, "Hide {0} {1}"), audienceName, slotName);
 		}
 
 		// ---------------- Loader ----------------
@@ -330,6 +365,8 @@ namespace AnimeshitEquipManager.Localization
 				Slots = MergeSlots(fallback.Slots, user.Slots),
 				ConfigSlotGroup = user.ConfigSlotGroup ?? fallback.ConfigSlotGroup,
 				MenuAppearance = user.MenuAppearance ?? fallback.MenuAppearance,
+				MenuAudiencePlayer = user.MenuAudiencePlayer ?? fallback.MenuAudiencePlayer,
+				MenuAudienceAI = user.MenuAudienceAI ?? fallback.MenuAudienceAI,
 				ShowFormat = user.ShowFormat ?? fallback.ShowFormat,
 				HideFormat = user.HideFormat ?? fallback.HideFormat,
 
