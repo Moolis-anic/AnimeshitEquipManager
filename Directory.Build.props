@@ -6,12 +6,12 @@
   <PropertyGroup>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <GameDir Condition="'$(GameDir)' == ''">F:\Games\EscapeFromTarkov</GameDir>
-    <DistDir Condition="'$(DistDir)' == ''">$(RepoRoot)dist</DistDir>
+    <StageRoot Condition="'$(StageRoot)' == ''">$(RepoRoot)</StageRoot>
   </PropertyGroup>
 
   <!-- Shared package metadata: single source of truth for both projects. -->
   <PropertyGroup>
-    <Version>2.0.3-alpha</Version>
+    <Version>2.0.3-beta</Version>
     <Authors>Mitarkov</Authors>
     <Company>Mitarkov</Company>
     <Product>Animeshit Equip Manager</Product>

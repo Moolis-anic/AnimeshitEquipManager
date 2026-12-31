@@ -2,7 +2,14 @@
 bin/
 obj/
 
-# Release staging (client + server mirrored over the game folder layout)
+# Staging output mirrored over the game folder layout (zipped as-is)
+/BepInEx/
+/SPT_Runtime/
+
+# Optional bundled mod sources/data (local only, not tracked)
+/bundled/
+
+# Legacy staging folder
 dist/
 
 # IDE user-specific files
