@@ -1,16 +1,23 @@
 # Animeshit Equip Manager
 
-**Version:** 2.0.3-alpha · **Author:** Mitarkov · **Target:** SPT 5.0.x (verified on 5.0.1)
+**Version:** 2.0.3-beta · **Author:** Mitarkov · **Target:** SPT 5.0.x (verified on 5.0.1)
 
-SPT mod monorepo containing two projects that are released together:
+SPT mod monorepo containing two tracked projects (released together) plus two optional bundled
+server mods staged from the ignored `bundled/` folder:
 
 - **Client plugin** (`src/AnimeshitEquipManager`): BepInEx 6 (IL2CPP) plugin that controls
   equipment slot visibility per audience (Player / AI), adds the two-level appearance submenu
-  to the equipment right-click menu, and exposes the Bot Appearance switch plus the `F7`
-  hotkey that opens the web control panel.
+  to the equipment right-click menu, exposes the Bot Appearance switch plus the `F7`
+  hotkey that opens the web control panel, and unlocks the clothing service tab for the
+  bundled Hirohito San trader.
 - **Server mod** (`src/AnimeshitEquipManager.Server`): SPT 5.0 server companion that serves
-  the bot appearance web control panel (`/animeshitequipmanager`), stores per-card presets
-  from the GF2 Skin Pack and applies them when bots are generated.
+  the bot appearance web control panel (`/animeshitequipmanager`). It reads optional preset
+  packs — **GF2 Skin Pack** (28 presets with artwork) and **Animeshit** (38 presets, no
+  artwork, placeholder tiles) — and applies the per-card scheme when bots are generated.
+  Each pack is optional: present packs are loaded, missing packs are skipped.
+- **Bundled SPT 5.0 ports** (`bundled/`, local-only, ignored by git): `Animeshit` (custom
+  clothing, heads, items, voices) and `Animeshit_Trader` (Hirohito San trader); built and
+  staged into `SPT_Runtime/user/mods/` when the ignored folder exists.
 
 ## Repository layout
 
@@ -19,26 +26,29 @@ SPT mod monorepo containing two projects that are released together:
 ├─ src/
 │  ├─ AnimeshitEquipManager/            # client BepInEx plugin
 │  └─ AnimeshitEquipManager.Server/     # server mod (Razor web panel)
-├─ AnimeshitEquipManager.sln            # solution with both projects
+├─ bundled/                             # ignored: bundled mod sources + assets (local only)
+├─ AnimeshitEquipManager.sln            # solution with the two tracked projects
 ├─ Directory.Build.props                # shared paths + package metadata (version, author)
 ├─ Directory.Build.targets              # generated BuildInfo.Version from $(Version)
-├─ CHANGELOG.md                         # shared client + server changelog
+├─ CHANGELOG.md                         # shared changelog
 ├─ LICENSE                              # MIT
-└─ dist/                                # build staging (ignored): ready-to-extract game layout
+├─ BepInEx/                             # ignored: staged client output (zip root)
+└─ SPT_Runtime/                         # ignored: staged server output (zip root)
 ```
 
 ## Requirements
 
 - SPT 5.0.x game folder (verified against 5.0.1) with BepInEx 6 IL2CPP.
 - Client runtime dependency: `SPTushonka.Common` in `BepInEx\plugins\sptushonka`.
-- Server mod requirement for bot appearance: `GF2 Skin Pack` server mod installed in SPT.
+- Optional preset packs for bot appearance: `GF2 Skin Pack` and/or `Animeshit` in
+  `SPT_Runtime\user\mods` (the bundled `Animeshit` port depends on `WTT-ServerCommonLib`).
 - .NET 10 SDK (the workspace bundles one under `tools/dotnet-sdk`).
 
 ## Build
 
 All shared settings live in `Directory.Build.props`: `GameDir` defaults to
-`F:\Games\EscapeFromTarkov`, `DistDir` defaults to `<repo>/dist`, `Version` is `2.0.3-alpha`
-and `Authors`/`Company` are `Mitarkov`.
+`F:\Games\EscapeFromTarkov`, `StageRoot` defaults to the repository root, `Version` is
+`2.0.3-beta` and `Authors`/`Company` are `Mitarkov`.
 
 ```powershell
 dotnet build AnimeshitEquipManager.sln -c Release -p:DeployLive=false
@@ -46,25 +56,15 @@ dotnet build AnimeshitEquipManager.sln -c Release -p:DeployLive=false
 dotnet build AnimeshitEquipManager.sln -c Release -p:GameDir=D:\EFT -p:DeployLive=false
 ```
 
-- `-p:DeployLive=false` skips copying the server DLL into the live
-  `SPT_Runtime\user\mods\AnimeshitEquipManager.Server` folder (use while the server is running).
+- The server project also builds `bundled\Animeshit` and `bundled\Animeshit_Trader` when the
+  ignored `bundled\` folder exists (nothing happens on a clean checkout without it).
+- `-p:DeployLive=false` skips copying into the live game folder (use while SPT.Server is
+  running); staging under the repository root is still written.
+- `-p:CopyBundledAssets=false` skips the ~625 MB Animeshit bundles for quick iteration.
 - Do not hardcode version or author in source/project files: both come from
-  `Directory.Build.props` (`BuildInfo.Version`, assembly metadata, server `ModMetadata`).
+  `Directory.Build.props`.
 
-Build outputs:
-
-- Client: `src/AnimeshitEquipManager/bin/<Configuration>/AnimeshitEquipManager.dll`,
-  deployed to `$(GameDir)\BepInEx\plugins\AnimeshitEquipManager` and staged in
-  `dist/BepInEx/plugins/AnimeshitEquipManager/`.
-- Server: `src/AnimeshitEquipManager.Server/bin/<Configuration>/AnimeshitEquipManager.Server.dll`,
-  staged in `dist/SPT_Runtime/user/mods/AnimeshitEquipManager.Server/` (with `README.md` and
-  `wwwroot/`).
-
-`dist/` is zipped as-is and extracted over the game root.
-
-## Install
-
-Extract the `dist/` archive over the game root. The resulting layout is:
+Build outputs are staged directly under the repository root (mirroring the game folder):
 
 ```text
 BepInEx\plugins\AnimeshitEquipManager\AnimeshitEquipManager.dll
@@ -72,9 +72,17 @@ BepInEx\plugins\AnimeshitEquipManager\lang\{en,chs}.json
 SPT_Runtime\user\mods\AnimeshitEquipManager.Server\AnimeshitEquipManager.Server.dll
 SPT_Runtime\user\mods\AnimeshitEquipManager.Server\README.md
 SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot\css\app.css
+SPT_Runtime\user\mods\Animeshit\Animeshit.dll + db\ + bundles\ + bundles.json
+SPT_Runtime\user\mods\Animeshit_Trader\Animeshit_TraderJson.dll + data\
 ```
 
-Server-side usage, web panel, preset cards and routes are documented in
+Zip the repository-root `BepInEx` and `SPT_Runtime` folders as-is and extract over the game
+root.
+
+## Install
+
+Extract the archive over the game root. Server-side usage, web panel, preset packs, cards and
+routes are documented in
 [`src/AnimeshitEquipManager.Server/README.md`](src/AnimeshitEquipManager.Server/README.md).
 
 ## Branches
@@ -82,7 +90,7 @@ Server-side usage, web panel, preset cards and routes are documented in
 - `main`: frozen final release for SPT 4.1.6 (`v1.4.0`, tag `spt-4.1.6-final`). Protected:
   no direct pushes, force pushes or deletions; changes arrive through pull requests only.
 - `debug`: SPT 5.0 test branch. All active SPT 5.0 development and test builds happen here
-  (current test version: `v2.0.3-alpha`).
+  (current test version: `v2.0.3-beta`).
 
 ## License
 
