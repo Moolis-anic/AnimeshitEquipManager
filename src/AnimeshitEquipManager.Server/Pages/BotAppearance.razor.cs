@@ -8,8 +8,9 @@ namespace AnimeshitEquipManager.Server.Pages
 {
 	/// <summary>
 	/// Web control panel for the bot appearance module. Boss + followers share one card;
-	/// each card picks vanilla / random / a preset name. Edits live in a draft until Save.
-	/// Random picks exclude presets fixed on any card (shown in the picker).
+	/// each card picks vanilla / random / a preset key from any installed pack (GF2 Skin
+	/// Pack, Animeshit). Edits live in a draft until Save. Random picks exclude presets
+	/// fixed on any card.
 	/// </summary>
 	public partial class BotAppearance : ComponentBase
 	{
@@ -27,11 +28,13 @@ namespace AnimeshitEquipManager.Server.Pages
 		private bool _enabled;
 		private Dictionary<string, string> _draft = new Dictionary<string, string>(StringComparer.Ordinal);
 		private List<BotPreset> _presets = new List<BotPreset>();
+		private Dictionary<string, BotPreset> _presetByKey = new Dictionary<string, BotPreset>(StringComparer.OrdinalIgnoreCase);
+		private List<PresetSourceInfo> _sources = new List<PresetSourceInfo>();
 		private List<string> _unassigned = new List<string>();
-		private string _gf2Folder = string.Empty;
 		private string _query = string.Empty;
 		private string _filter = "all";
 		private string _pickerCardId;
+		private string _pickerSource = "all";
 		private string _message;
 		private bool _messageIsError;
 
@@ -45,8 +48,10 @@ namespace AnimeshitEquipManager.Server.Pages
 			_snapshot = BotAppearanceStore.GetSnapshot();
 			_enabled = _snapshot.Enabled;
 			_presets = _snapshot.Presets;
+			_sources = _snapshot.Sources;
 			_unassigned = _snapshot.Unassigned;
-			_gf2Folder = _snapshot.Gf2Folder ?? string.Empty;
+			_presetByKey = new Dictionary<string, BotPreset>(StringComparer.OrdinalIgnoreCase);
+			foreach (BotPreset preset in _presets) _presetByKey[preset.Key] = preset;
 			_draft = new Dictionary<string, string>(StringComparer.Ordinal);
 			foreach (CardView view in _snapshot.Cards) _draft[view.Card.Id] = view.Selection;
 		}
@@ -57,6 +62,18 @@ namespace AnimeshitEquipManager.Server.Pages
 			int count = 0;
 			foreach (CardView view in _snapshot.Cards) count += view.Card.Roles.Length;
 			return count;
+		}
+
+		private string SourceSummary()
+		{
+			var parts = new List<string>();
+			foreach (PresetSourceInfo source in _sources)
+			{
+				if (!source.Present) continue;
+				parts.Add(source.Label + " (" + source.Count + ")");
+			}
+			if (parts.Count == 0) return "未找到预设包 · no preset pack";
+			return string.Join(" · ", parts);
 		}
 
 		private int _dirtyCount
@@ -102,7 +119,11 @@ namespace AnimeshitEquipManager.Server.Pages
 				if (role.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
 			}
 			string selection = DraftValue(view.Card.Id);
-			return selection.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0;
+			if (selection.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+			BotPreset preset = PresetForKey(selection);
+			if (preset != null && preset.SourceName != null &&
+				preset.SourceName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+			return false;
 		}
 
 		private IEnumerable<CardView> VisibleCards()
@@ -111,11 +132,25 @@ namespace AnimeshitEquipManager.Server.Pages
 			return _snapshot.Cards.Where(MatchesFilter);
 		}
 
+		private BotPreset PresetForKey(string key)
+		{
+			if (string.IsNullOrEmpty(key) || key == "vanilla" || key == "random") return null;
+			BotPreset preset;
+			return _presetByKey.TryGetValue(key, out preset) ? preset : null;
+		}
+
 		private string SelectionLabel(string selection)
 		{
 			if (selection == "vanilla") return "原版 Vanilla";
 			if (selection == "random") return "随机 Random (" + RandomPoolForDraft().Count + "/" + _presets.Count + ")";
-			return selection;
+			BotPreset preset = PresetForKey(selection);
+			if (preset == null) return selection;
+			return preset.Name + " · " + SourceShort(preset.Source);
+		}
+
+		private static string SourceShort(string source)
+		{
+			return source == PresetPackLoader.Animeshit ? "Animeshit" : "GF2";
 		}
 
 		private static string BadgeText(string badge)
@@ -130,9 +165,33 @@ namespace AnimeshitEquipManager.Server.Pages
 			}
 		}
 
-		private string IconUrl(string presetName, string kind)
+		private string IconUrl(BotPreset preset, string kind)
 		{
-			return "/animeshit/equipmanager/icon/" + Uri.EscapeDataString(presetName ?? string.Empty) + "/" + kind;
+			if (preset == null) return string.Empty;
+			return "/animeshit/equipmanager/icon/" + Uri.EscapeDataString(preset.Source) + "/" +
+				Uri.EscapeDataString(preset.Slug) + "/" + kind;
+		}
+
+		private static string Monogram(string name)
+		{
+			if (string.IsNullOrEmpty(name)) return "?";
+			foreach (char c in name.Trim())
+			{
+				if (char.IsLetterOrDigit(c)) return char.ToUpperInvariant(c).ToString();
+			}
+			return "?";
+		}
+
+		private string PreviewClass(BotPreset preset)
+		{
+			if (preset == null || preset.HasIcon) return "aem-preview-art";
+			return "aem-preview-art aem-placeholder aem-src-" + preset.Source;
+		}
+
+		private string TileArtClass(BotPreset preset)
+		{
+			if (preset == null || preset.HasIcon) return "aem-tile-art";
+			return "aem-tile-art aem-placeholder aem-src-" + preset.Source;
 		}
 
 		// ---------------- card picker ----------------
@@ -140,6 +199,7 @@ namespace AnimeshitEquipManager.Server.Pages
 		private void OpenPicker(string cardId)
 		{
 			_pickerCardId = cardId;
+			_pickerSource = "all";
 		}
 
 		private void ClosePicker()
@@ -160,8 +220,50 @@ namespace AnimeshitEquipManager.Server.Pages
 			_message = null;
 		}
 
-		/// <summary>Card (other than currentCardId) whose draft fixes this preset, if any.</summary>
-		private BotCard FixedCardFor(string presetName, string currentCardId)
+		private bool HasMultipleSources()
+		{
+			int present = 0;
+			foreach (PresetSourceInfo source in _sources)
+			{
+				if (source.Present && SourcePresetCount(source.Id) > 0) present++;
+			}
+			return present > 1;
+		}
+
+		private int SourcePresetCount(string sourceId)
+		{
+			int count = 0;
+			foreach (BotPreset preset in _presets)
+			{
+				if (preset.Source == sourceId) count++;
+			}
+			return count;
+		}
+
+		private List<PresetSourceInfo> VisiblePickerSources()
+		{
+			var list = new List<PresetSourceInfo>();
+			foreach (PresetSourceInfo source in _sources)
+			{
+				if (!source.Present || SourcePresetCount(source.Id) == 0) continue;
+				if (_pickerSource != "all" && _pickerSource != source.Id) continue;
+				list.Add(source);
+			}
+			return list;
+		}
+
+		private IEnumerable<BotPreset> PresetsForSource(string sourceId)
+		{
+			return _presets.Where(p => p.Source == sourceId);
+		}
+
+		private void SetPickerSource(string sourceId)
+		{
+			_pickerSource = sourceId;
+		}
+
+		/// <summary>Card (other than currentCardId) whose draft fixes this preset key, if any.</summary>
+		private BotCard FixedCardFor(string presetKey, string currentCardId)
 		{
 			if (_snapshot == null) return null;
 			foreach (CardView view in _snapshot.Cards)
@@ -169,24 +271,24 @@ namespace AnimeshitEquipManager.Server.Pages
 				if (view.Card.Id == currentCardId) continue;
 				string value = DraftValue(view.Card.Id);
 				if (value == "vanilla" || value == "random") continue;
-				if (string.Equals(value, presetName, StringComparison.OrdinalIgnoreCase)) return view.Card;
+				if (string.Equals(value, presetKey, StringComparison.OrdinalIgnoreCase)) return view.Card;
 			}
 			return null;
 		}
 
-		/// <summary>Preset names a random card would draw from given the current draft.</summary>
+		/// <summary>Preset keys a random card would draw from given the current draft.</summary>
 		private List<string> RandomPoolForDraft()
 		{
-			var fixedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			var fixedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 			foreach (string value in _draft.Values)
 			{
 				if (string.IsNullOrEmpty(value) || value == "vanilla" || value == "random") continue;
-				fixedNames.Add(value);
+				fixedKeys.Add(value);
 			}
 			var pool = new List<string>();
 			foreach (BotPreset preset in _presets)
 			{
-				if (!fixedNames.Contains(preset.Name)) pool.Add(preset.Name);
+				if (!fixedKeys.Contains(preset.Key)) pool.Add(preset.Key);
 			}
 			return pool;
 		}

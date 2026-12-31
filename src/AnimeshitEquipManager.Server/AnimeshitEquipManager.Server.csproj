@@ -50,25 +50,25 @@
     </Reference>
   </ItemGroup>
 
-  <ItemGroup>
-    <None Update="README.md">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
-  <!-- Stage dist mirror (SPT_Runtime\user\mods\...) and deploy to the live server folder.
+  <!-- Stage repo-root SPT_Runtime\user\mods\... mirror and deploy to the live server folder.
        Live copy is skipped with -p:DeployLive=false when the server is running and locks the DLL. -->
   <Target Name="DeployToGame" AfterTargets="Build">
     <ItemGroup>
       <WebAssets Include="$(MSBuildProjectDirectory)\wwwroot\**\*" />
     </ItemGroup>
-    <MakeDir Directories="$(ServerDir);$(ServerDir)\wwwroot;$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server;$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(TargetDir)README.md" DestinationFolder="$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="@(WebAssets)" DestinationFiles="@(WebAssets->'$(DistDir)\SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <MakeDir Directories="$(ServerDir);$(ServerDir)\wwwroot;$(StageRoot)SPT_Runtime\user\mods\AnimeshitEquipManager.Server;$(StageRoot)SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(StageRoot)SPT_Runtime\user\mods\AnimeshitEquipManager.Server" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(WebAssets)" DestinationFiles="@(WebAssets->'$(StageRoot)SPT_Runtime\user\mods\AnimeshitEquipManager.Server\wwwroot\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ServerDir)" SkipUnchangedFiles="true" Condition="'$(DeployLive)' != 'false'" />
-    <Copy SourceFiles="$(TargetDir)README.md" DestinationFolder="$(ServerDir)" SkipUnchangedFiles="true" Condition="'$(DeployLive)' != 'false'" />
     <Copy SourceFiles="@(WebAssets)" DestinationFiles="@(WebAssets->'$(ServerDir)\wwwroot\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" Condition="'$(DeployLive)' != 'false'" />
+  </Target>
+
+  <!-- Build the optional bundled mods (local-only, ignored folder) when present.
+       They handle their own staging and honor DeployLive / CopyBundledAssets. -->
+  <Target Name="BuildBundledMods" AfterTargets="Build" Condition="'$(BuildingBundledMods)' != 'true' And Exists('$(RepoRoot)bundled\Animeshit\Animeshit.csproj')">
+    <MSBuild Projects="$(RepoRoot)bundled\Animeshit\Animeshit.csproj;$(RepoRoot)bundled\Animeshit_Trader\Animeshit_Trader.csproj"
+             Targets="Restore;Build"
+             Properties="Configuration=$(Configuration);DeployLive=$(DeployLive);CopyBundledAssets=$(CopyBundledAssets);BuildingBundledMods=true" />
   </Target>
 
 </Project>

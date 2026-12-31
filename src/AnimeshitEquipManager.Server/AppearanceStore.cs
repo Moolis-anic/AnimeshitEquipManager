@@ -22,7 +22,7 @@ namespace AnimeshitEquipManager.Server
 	internal sealed class AppearanceSnapshot
 	{
 		internal bool Enabled;
-		internal string Gf2Folder;
+		internal List<PresetSourceInfo> Sources = new List<PresetSourceInfo>();
 		internal List<BotPreset> Presets = new List<BotPreset>();
 		internal List<CardView> Cards = new List<CardView>();
 		internal List<string> Unassigned = new List<string>();
@@ -31,9 +31,9 @@ namespace AnimeshitEquipManager.Server
 	}
 
 	/// <summary>
-	/// Shared state of the bot appearance module: the loaded preset catalog, the persisted
-	/// card scheme, the per-bot application called from the GenerateBot postfix, and the
-	/// helpers used by the web panel and routes.
+	/// Shared state of the bot appearance module: the loaded preset catalog (from all
+	/// present packs), the persisted card scheme, the per-bot application called from the
+	/// GenerateBot postfix, and the helpers used by the web panel and routes.
 	/// </summary>
 	internal static class BotAppearanceStore
 	{
@@ -47,19 +47,18 @@ namespace AnimeshitEquipManager.Server
 		private static ISptLogger<BotAppearanceLoader> _log;
 		private static string _modFolder;
 		private static string _configPath;
-		private static string _gf2Folder;
 		private static BotAppearanceConfig _config = new BotAppearanceConfig();
+		private static readonly List<PresetSourceInfo> Sources = new List<PresetSourceInfo>();
 		private static readonly List<BotPreset> Presets = new List<BotPreset>();
-		private static readonly Dictionary<string, BotPreset> PresetsByName =
+		private static readonly Dictionary<string, BotPreset> PresetsByKey =
+			new Dictionary<string, BotPreset>(StringComparer.OrdinalIgnoreCase);
+		// Legacy 2.0.x config stored the bare preset name; only GF2 existed then.
+		private static readonly Dictionary<string, BotPreset> PresetsByLegacyGf2Name =
 			new Dictionary<string, BotPreset>(StringComparer.OrdinalIgnoreCase);
 		private static readonly HashSet<string> LoggedSelections = new HashSet<string>(StringComparer.Ordinal);
 		private static readonly List<string> UnassignedRoles = new List<string>();
 		private const int MaxSelectionLogs = 64;
-
-		internal static string Gf2Folder
-		{
-			get { lock (Gate) return _gf2Folder; }
-		}
+		private static bool _warnedRandomPoolEmpty;
 
 		internal static string ConfigPath
 		{
@@ -69,21 +68,28 @@ namespace AnimeshitEquipManager.Server
 		internal static void Initialize(
 			ISptLogger<BotAppearanceLoader> log,
 			string modFolder,
-			string gf2Folder,
-			Gf2LoadResult loaded)
+			List<PresetSourceInfo> sources,
+			List<BotPreset> presets)
 		{
 			lock (Gate)
 			{
 				_log = log;
 				_modFolder = modFolder;
-				_gf2Folder = gf2Folder;
+				_configPath = System.IO.Path.Combine(modFolder, "config.json");
+
+				Sources.Clear();
+				if (sources != null) Sources.AddRange(sources);
+
 				Presets.Clear();
-				PresetsByName.Clear();
-				Presets.AddRange(loaded.Presets);
-				foreach (BotPreset preset in Presets)
+				PresetsByKey.Clear();
+				PresetsByLegacyGf2Name.Clear();
+				foreach (BotPreset preset in presets ?? new List<BotPreset>())
 				{
-					if (string.IsNullOrEmpty(preset.Source)) preset.Source = "gf2";
-					PresetsByName[preset.Name] = preset;
+					if (string.IsNullOrEmpty(preset.Source)) preset.Source = PresetPackLoader.Gf2;
+					if (string.IsNullOrEmpty(preset.SourceName)) preset.SourceName = PresetPackLoader.LabelOf(preset.Source);
+					Presets.Add(preset);
+					PresetsByKey[preset.Key] = preset;
+					if (preset.Source == PresetPackLoader.Gf2) PresetsByLegacyGf2Name[preset.Name] = preset;
 				}
 
 				UnassignedRoles.Clear();
@@ -94,18 +100,35 @@ namespace AnimeshitEquipManager.Server
 					if (!cardRoles.Contains(type)) UnassignedRoles.Add(type);
 				}
 
-				_configPath = System.IO.Path.Combine(modFolder, "config.json");
-				_config = LoadConfig(_configPath, log);
-				Sanitize(_config);
+				bool fileExists = File.Exists(_configPath);
+				bool migratedCategories;
+				_config = LoadConfig(_configPath, log, out migratedCategories);
+				bool normalized;
+				Sanitize(_config, out normalized);
+				_warnedRandomPoolEmpty = false;
+
+				if (migratedCategories)
+				{
+					log?.Info("[Bot Appearance] migrated old category scheme to per-card scheme: " + DescribeCards(_config.Cards));
+				}
+				if (normalized)
+				{
+					log?.Info("[Bot Appearance] normalized preset keys in config: " + DescribeCards(_config.Cards));
+				}
+				if (migratedCategories || normalized || !fileExists)
+				{
+					try { SaveConfig(_configPath, _config); }
+					catch (Exception ex) { log?.Warning("[Bot Appearance] config.json could not be written: " + ex.Message); }
+				}
 			}
 		}
 
 		// ---------------- config file ----------------
 
-		private static BotAppearanceConfig LoadConfig(string path, ISptLogger<BotAppearanceLoader> log)
+		private static BotAppearanceConfig LoadConfig(string path, ISptLogger<BotAppearanceLoader> log, out bool migratedCategories)
 		{
+			migratedCategories = false;
 			BotAppearanceConfig parsed = null;
-			bool migrated = false;
 			try
 			{
 				if (File.Exists(path))
@@ -113,7 +136,6 @@ namespace AnimeshitEquipManager.Server
 					string json = File.ReadAllText(path);
 					using (JsonDocument doc = JsonDocument.Parse(json))
 					{
-						// 2.0.2-alpha layout: "categories" instead of "cards".
 						JsonElement cardsElement, categoriesElement;
 						bool hasCards = doc.RootElement.TryGetProperty("cards", out cardsElement) &&
 							cardsElement.ValueKind == JsonValueKind.Object;
@@ -122,10 +144,10 @@ namespace AnimeshitEquipManager.Server
 						if (!hasCards && hasCategories)
 						{
 							parsed = MigrateFromCategories(doc.RootElement, categoriesElement);
-							migrated = true;
+							migratedCategories = true;
 						}
 					}
-					if (!migrated) parsed = JsonSerializer.Deserialize<BotAppearanceConfig>(json);
+					if (!migratedCategories) parsed = JsonSerializer.Deserialize<BotAppearanceConfig>(json);
 				}
 			}
 			catch (Exception ex)
@@ -133,32 +155,12 @@ namespace AnimeshitEquipManager.Server
 				log?.Warning("[Bot Appearance] config.json could not be parsed, using defaults: " + ex.Message);
 				parsed = null;
 			}
-
-			if (parsed == null) parsed = new BotAppearanceConfig();
-			if (migrated)
-			{
-				try
-				{
-					SaveConfig(path, parsed);
-					log?.Info("[Bot Appearance] migrated old category scheme to per-card scheme: " +
-						DescribeCards(parsed.Cards));
-				}
-				catch (Exception ex)
-				{
-					log?.Warning("[Bot Appearance] migrated config could not be saved: " + ex.Message);
-				}
-			}
-			else if (!File.Exists(path))
-			{
-				try { SaveConfig(path, parsed); }
-				catch (Exception ex) { log?.Warning("[Bot Appearance] config.json could not be written: " + ex.Message); }
-			}
-			return parsed;
+			return parsed ?? new BotAppearanceConfig();
 		}
 
 		/// <summary>
-		/// Old 6-category layout -> card layout: boss wins, follower is the fallback for cards
-		/// with followers, pmc -> usec + bear, scav -> scav card, raider/other dropped.
+		/// Old 2.0.2-alpha 6-category layout -> card layout: boss wins, follower is the
+		/// fallback for cards with followers, pmc -> usec + bear, scav -> scav card.
 		/// </summary>
 		private static BotAppearanceConfig MigrateFromCategories(JsonElement root, JsonElement categoriesElement)
 		{
@@ -198,10 +200,14 @@ namespace AnimeshitEquipManager.Server
 			{
 				config.Enabled = enabledElement.GetBoolean();
 			}
-			JsonElement gf2Element;
-			if (root.TryGetProperty("gf2Path", out gf2Element) && gf2Element.ValueKind == JsonValueKind.String)
+			JsonElement pathElement;
+			if (root.TryGetProperty("gf2Path", out pathElement) && pathElement.ValueKind == JsonValueKind.String)
 			{
-				config.Gf2Path = gf2Element.GetString();
+				config.Gf2Path = pathElement.GetString();
+			}
+			if (root.TryGetProperty("animeshitPath", out pathElement) && pathElement.ValueKind == JsonValueKind.String)
+			{
+				config.AnimeshitPath = pathElement.GetString();
 			}
 			return config;
 		}
@@ -213,32 +219,47 @@ namespace AnimeshitEquipManager.Server
 			File.WriteAllText(path, JsonSerializer.Serialize(config, WriteOptions));
 		}
 
-		/// <summary>Clamps the config to the known card ids and resolvable values.</summary>
-		private static void Sanitize(BotAppearanceConfig config)
+		/// <summary>Clamps the config to known card ids and resolvable values; upgrades legacy names to keys.</summary>
+		private static void Sanitize(BotAppearanceConfig config, out bool changed)
 		{
-			if (config.Cards == null) config.Cards = BotAppearanceConfig.CreateDefaultCards();
+			changed = false;
+			if (config.Cards == null)
+			{
+				config.Cards = BotAppearanceConfig.CreateDefaultCards();
+				changed = true;
+				return;
+			}
+
 			var clean = new Dictionary<string, string>(StringComparer.Ordinal);
 			foreach (BotCard card in BotCards.All)
 			{
-				string value;
-				if (!config.Cards.TryGetValue(card.Id, out value) || !IsSelectable(value))
+				string raw;
+				if (!config.Cards.TryGetValue(card.Id, out raw))
 				{
 					clean[card.Id] = BotAppearanceConfig.Vanilla;
+					changed = true;
+					continue;
+				}
+				string canonical = Canonical(raw);
+				if (canonical == null)
+				{
+					clean[card.Id] = BotAppearanceConfig.Vanilla;
+					if (!string.IsNullOrEmpty(raw) && !string.Equals(raw, BotAppearanceConfig.Vanilla, StringComparison.OrdinalIgnoreCase))
+					{
+						changed = true;
+					}
 				}
 				else
 				{
-					clean[card.Id] = Canonical(value);
+					clean[card.Id] = canonical;
+					if (!string.Equals(raw, canonical, StringComparison.Ordinal)) changed = true;
 				}
 			}
+			if (clean.Count != config.Cards.Count) changed = true;
 			config.Cards = clean;
 		}
 
-		private static bool IsSelectable(string value)
-		{
-			return Canonical(value) != null;
-		}
-
-		/// <summary>Returns "vanilla", "random", the catalog preset name, or null when unknown.</summary>
+		/// <summary>Returns "vanilla", "random", a preset key, or null when unknown.</summary>
 		private static string Canonical(string value)
 		{
 			if (string.IsNullOrEmpty(value)) return null;
@@ -252,7 +273,17 @@ namespace AnimeshitEquipManager.Server
 				return BotAppearanceConfig.Random;
 			}
 			BotPreset preset;
-			return PresetsByName.TryGetValue(trimmed, out preset) ? preset.Name : null;
+			if (PresetsByKey.TryGetValue(trimmed, out preset)) return preset.Key;
+			if (PresetsByLegacyGf2Name.TryGetValue(trimmed, out preset)) return preset.Key;
+			return null;
+		}
+
+		private static BotPreset ResolvePresetLocked(string value)
+		{
+			string canonical = Canonical(value);
+			if (canonical == null || canonical == BotAppearanceConfig.Vanilla || canonical == BotAppearanceConfig.Random) return null;
+			BotPreset preset;
+			return PresetsByKey.TryGetValue(canonical, out preset) ? preset : null;
 		}
 
 		private static string DescribeCards(Dictionary<string, string> cards)
@@ -272,8 +303,8 @@ namespace AnimeshitEquipManager.Server
 
 		// ---------------- derived views ----------------
 
-		/// <summary>Presets fixed on at least one card. Random picks must exclude them.</summary>
-		private static List<string> FixedPresetNamesLocked()
+		/// <summary>Preset keys fixed on at least one card. Random picks must exclude them.</summary>
+		private static List<string> FixedPresetKeysLocked()
 		{
 			var list = new List<string>();
 			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -290,12 +321,12 @@ namespace AnimeshitEquipManager.Server
 
 		private static List<BotPreset> RandomPoolLocked()
 		{
-			List<string> fixedNames = FixedPresetNamesLocked();
-			var fixedSet = new HashSet<string>(fixedNames, StringComparer.OrdinalIgnoreCase);
+			List<string> fixedKeys = FixedPresetKeysLocked();
+			var fixedSet = new HashSet<string>(fixedKeys, StringComparer.OrdinalIgnoreCase);
 			var pool = new List<BotPreset>();
 			foreach (BotPreset preset in Presets)
 			{
-				if (!fixedSet.Contains(preset.Name)) pool.Add(preset);
+				if (!fixedSet.Contains(preset.Key)) pool.Add(preset);
 			}
 			return pool;
 		}
@@ -307,10 +338,10 @@ namespace AnimeshitEquipManager.Server
 				var snapshot = new AppearanceSnapshot
 				{
 					Enabled = _config.Enabled,
-					Gf2Folder = _gf2Folder,
+					Sources = new List<PresetSourceInfo>(Sources),
 					Presets = new List<BotPreset>(Presets),
 					Unassigned = new List<string>(UnassignedRoles),
-					FixedPresets = FixedPresetNamesLocked(),
+					FixedPresets = FixedPresetKeysLocked(),
 				};
 				foreach (BotCard card in BotCards.All)
 				{
@@ -321,14 +352,9 @@ namespace AnimeshitEquipManager.Server
 						Selection = _config.Cards.TryGetValue(card.Id, out value) ? Canonical(value) ?? BotAppearanceConfig.Vanilla : BotAppearanceConfig.Vanilla,
 					});
 				}
-				foreach (BotPreset preset in RandomPoolLocked()) snapshot.RandomPool.Add(preset.Name);
+				foreach (BotPreset preset in RandomPoolLocked()) snapshot.RandomPool.Add(preset.Key);
 				return snapshot;
 			}
-		}
-
-		internal static List<string> AllPresetNames()
-		{
-			lock (Gate) return Presets.Select(p => p.Name).ToList();
 		}
 
 		// ---------------- mutations (web page + routes) ----------------
@@ -411,6 +437,7 @@ namespace AnimeshitEquipManager.Server
 			{
 				Enabled = source.Enabled,
 				Gf2Path = source.Gf2Path,
+				AnimeshitPath = source.AnimeshitPath,
 				Cards = cards,
 			};
 		}
@@ -418,32 +445,41 @@ namespace AnimeshitEquipManager.Server
 		private static void LogSchemeLocked(string what)
 		{
 			if (_log == null) return;
-			List<string> fixedNames = FixedPresetNamesLocked();
+			List<string> fixedKeys = FixedPresetKeysLocked();
 			List<BotPreset> pool = RandomPoolLocked();
 			_log.Info("[Bot Appearance] " + what + ": enabled=" + _config.Enabled +
 				" cards{" + DescribeCards(_config.Cards) + "}");
 			_log.Info("[Bot Appearance] random pool: " + pool.Count + "/" + Presets.Count +
-				(fixedNames.Count == 0 ? " (no fixed presets)" : " (excluded fixed: " + string.Join(", ", fixedNames) + ")"));
+				(fixedKeys.Count == 0 ? " (no fixed presets)" : " (excluded fixed: " + string.Join(", ", fixedKeys) + ")"));
 			if (pool.Count == 0 && Presets.Count > 0)
 			{
 				_log.Warning("[Bot Appearance] every preset is fixed on a card; random cards fall back to vanilla.");
 			}
 		}
 
-		// ---------------- icons ----------------
+		// ---------------- icons (GF2 only; other packs use the placeholder tile) ----------------
 
 		/// <summary>
-		/// Resolves the icon file of a preset for the web panel. kind: outlier "outfit" (topId
-		/// icon), "bottom" (bottomId icon), "head" (head id icon, may not exist).
+		/// Resolves the icon file of a preset for the web panel. Only GF2 presets with artwork
+		/// have icons; kind is "outfit" (topId icon), "bottom" (bottomId icon) or "head".
 		/// </summary>
-		internal static string ResolveIconFile(string presetName, string kind)
+		internal static string ResolveIconFile(string keyOrLegacyName, string kind)
 		{
 			BotPreset preset;
 			string folder;
+			BotPreset looked;
+			if (!PresetsByKey.TryGetValue(keyOrLegacyName ?? string.Empty, out looked) &&
+				!PresetsByLegacyGf2Name.TryGetValue(keyOrLegacyName ?? string.Empty, out looked))
+			{
+				return null;
+			}
+			preset = looked;
+			if (preset.Source != PresetPackLoader.Gf2 || !preset.HasIcon) return null;
+
 			lock (Gate)
 			{
-				if (!PresetsByName.TryGetValue(presetName ?? string.Empty, out preset)) return null;
-				folder = _gf2Folder;
+				PresetSourceInfo info = Sources.FirstOrDefault(s => s.Id == PresetPackLoader.Gf2 && s.Present);
+				folder = info == null ? null : info.Folder;
 			}
 			if (string.IsNullOrEmpty(folder)) return null;
 
@@ -460,6 +496,13 @@ namespace AnimeshitEquipManager.Server
 			return File.Exists(path) ? path : null;
 		}
 
+		internal static string ResolvePresetIconFile(string source, string slug, string kind)
+		{
+			string src = (source ?? string.Empty).Trim().ToLowerInvariant();
+			string sl = (slug ?? string.Empty).Trim().ToLowerInvariant();
+			return ResolveIconFile(src + ":" + sl, kind);
+		}
+
 		// ---------------- routes ----------------
 
 		internal static string BuildPresetsJson()
@@ -470,12 +513,27 @@ namespace AnimeshitEquipManager.Server
 			{
 				presets.Add(new Dictionary<string, object>
 				{
+					{ "key", preset.Key },
 					{ "name", preset.Name },
+					{ "source", preset.Source },
+					{ "sourceName", preset.SourceName },
+					{ "hasIcon", preset.HasIcon },
 					{ "head", preset.Head },
 					{ "body", preset.Body },
 					{ "hands", preset.Hands },
 					{ "feet", preset.Feet },
-					{ "source", preset.Source },
+				});
+			}
+			var sources = new List<Dictionary<string, object>>();
+			foreach (PresetSourceInfo info in snapshot.Sources)
+			{
+				sources.Add(new Dictionary<string, object>
+				{
+					{ "id", info.Id },
+					{ "label", info.Label },
+					{ "folder", info.Folder ?? "" },
+					{ "count", info.Count },
+					{ "present", info.Present },
 				});
 			}
 			var cards = new List<Dictionary<string, object>>();
@@ -490,10 +548,12 @@ namespace AnimeshitEquipManager.Server
 					{ "roles", view.Card.Roles },
 				});
 			}
+			PresetSourceInfo gf2 = snapshot.Sources.FirstOrDefault(s => s.Id == PresetPackLoader.Gf2);
 			var payload = new Dictionary<string, object>
 			{
 				{ "ok", true },
-				{ "gf2Folder", snapshot.Gf2Folder ?? "" },
+				{ "gf2Folder", gf2 == null ? "" : (gf2.Folder ?? "") },
+				{ "sources", sources },
 				{ "presets", presets },
 				{ "cards", cards },
 				{ "unassigned", snapshot.Unassigned },
@@ -565,9 +625,10 @@ namespace AnimeshitEquipManager.Server
 					}
 					preset = pool[Random.Shared.Next(pool.Count)];
 				}
-				else if (!PresetsByName.TryGetValue(selection, out preset))
+				else
 				{
-					return;
+					preset = ResolvePresetLocked(selection);
+					if (preset == null) return;
 				}
 
 				LogSelectionOnceLocked(card.Id, selection, preset);
@@ -580,8 +641,6 @@ namespace AnimeshitEquipManager.Server
 			bot.Customization.Feet = new MongoId(preset.Feet);
 			// Voice and DogTag are intentionally left as generated by the server.
 		}
-
-		private static bool _warnedRandomPoolEmpty;
 
 		private static void WarnRandomPoolEmptyLocked()
 		{
@@ -604,11 +663,11 @@ namespace AnimeshitEquipManager.Server
 		{
 			// Bounded per session: one line per distinct (card, selection, preset) triple.
 			if (LoggedSelections.Count >= MaxSelectionLogs) return;
-			string key = cardId + "|" + selection + "|" + preset.Name;
+			string key = cardId + "|" + selection + "|" + preset.Key;
 			if (!LoggedSelections.Add(key)) return;
 			_log?.Info("[Bot Appearance] card=" + cardId + " -> " + selection +
 				(string.Equals(selection, BotAppearanceConfig.Random, StringComparison.OrdinalIgnoreCase)
-					? " (" + preset.Name + ")"
+					? " (" + preset.Key + ")"
 					: ""));
 		}
 	}
