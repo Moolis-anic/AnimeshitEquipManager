@@ -106,6 +106,14 @@ namespace AnimeshitEquipManager
 				Log.LogError("Equipment visibility patches could not start: " + ex);
 			}
 
+			// Clothing service tab for the bundled Animeshit_Trader (Hirohito San). Isolated from
+			// the visibility patches: a missing client method only skips this hook.
+			try { Patches.TraderClothingServicePatch.Apply(_harmony); }
+			catch (Exception ex)
+			{
+				Log.LogWarning("[Trader] clothing service hook setup failed: " + ex.Message);
+			}
+
 			base.AddComponent<EquipDriver>();
 		}
 
