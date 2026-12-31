@@ -1,0 +1,23 @@
+<Project>
+
+  <!-- Shared MSBuild properties for every project in this repository.
+       Override GameDir on the command line when the game is installed elsewhere:
+         dotnet build AnimeshitEquipManager.sln -c Release -p:GameDir=D:\EFT -->
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <GameDir Condition="'$(GameDir)' == ''">F:\Games\EscapeFromTarkov</GameDir>
+    <StageRoot Condition="'$(StageRoot)' == ''">$(RepoRoot)</StageRoot>
+  </PropertyGroup>
+
+  <!-- Shared package metadata: single source of truth for both projects. -->
+  <PropertyGroup>
+    <Version>2.0.3</Version>
+    <Authors>Mitarkov</Authors>
+    <Company>Mitarkov</Company>
+    <Product>Animeshit Equip Manager</Product>
+    <Description>Equipment visibility and bot appearance manager for SPT 5.0</Description>
+    <Copyright>Copyright © 2026 Mitarkov</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>
